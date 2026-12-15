@@ -6,7 +6,9 @@ Unicode true
 !include "LogicLib.nsh"
 
 !define APP_NAME "AgentVault"
-!define APP_VERSION "0.1.0"
+!ifndef APP_VERSION
+  !define APP_VERSION "0.1.0"
+!endif
 !define APP_PUBLISHER "AgentVault contributors"
 !define APP_EXE "agentvault.exe"
 

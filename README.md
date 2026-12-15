@@ -9,7 +9,7 @@
 **Bóveda de contraseñas y secretos local-first, zero-knowledge y Agent-First.**
 Aplicación de escritorio nativa en **Rust + GPUI**, con un **servidor MCP local** para que tus agentes consulten la bóveda y pidan usar secretos **sin verlos nunca**.
 
-> **Estado: `0.1.0` · alpha abierta.** Proyecto open source bajo licencia MIT. Está en desarrollo activo: no lo uses todavía como única copia de credenciales críticas.
+> **Estado: `0.1.1` · alpha abierta.** Proyecto open source bajo licencia MIT. Está en desarrollo activo: no lo uses todavía como única copia de credenciales críticas.
 
 ---
 
@@ -33,7 +33,7 @@ Principios de diseño:
 
 ---
 
-## Estado actual (`0.1.0`)
+## Estado actual (`0.1.1`)
 
 | Área | Incluido |
 | --- | --- |
@@ -46,15 +46,15 @@ Principios de diseño:
 | **Automatización local** (`xtask`) | `cargo xtask ci` (fmt + clippy + tests), perfiles `dev` y `release`, hooks opcionales. Sin GitHub Actions. |
 | **Documentación** | README, seguridad, MCP, contribución, changelog, licencia y plantillas de issue/PR. |
 
-Hoja de ruta posterior a `0.1.0`: import 1PUX, asistente de mapeo CSV en UI, papelera con TTL, auto-bloqueo configurable, preferencias de tema/movimiento, accesibilidad nativa, tests de UI, keychain del SO, inserción directa en macOS/Linux y sync opcional zero-knowledge mediante **relay local privado** o **Cloudflare Tunnel** (el servidor solo almacena blobs cifrados; nunca claves ni secretos en claro).
+Hoja de ruta posterior a `0.1.1`: import 1PUX, asistente de mapeo CSV en UI, papelera con TTL, auto-bloqueo configurable, preferencias de tema/movimiento, accesibilidad nativa, tests de UI, keychain del SO, inserción directa en macOS/Linux y sync opcional zero-knowledge mediante **relay local privado** o **Cloudflare Tunnel** (el servidor solo almacena blobs cifrados; nunca claves ni secretos en claro).
 
 ---
 
-## Instalación (release `0.1.0`)
+## Instalación (release `0.1.1`)
 
-- **Windows (instalador por usuario, sin admin)**: `AgentVault-Setup-0.1.0.exe`. Instala `agentvault.exe`, `agentvault-mcp.exe` y `av.exe` en `%LOCALAPPDATA%\Programs\AgentVault`, con accesos directos y desinstalador. Generado con NSIS.
-- **Windows portable**: `AgentVault-0.1.0-windows-x64.zip` para ejecutar los `.exe` directamente sin instalar.
-- **Linux x64**: `AgentVault-0.1.0-linux-x64.tar.gz` con `agentvault`, `agentvault-mcp` y `av` (compilado en Debian bookworm, glibc). Para la GUI instala las dependencias nativas de GPUI (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); también puedes compilar desde código con `cargo xtask release`.
+- **Windows (instalador por usuario, sin admin)**: `AgentVault-Setup-0.1.1.exe`. Instala `agentvault.exe`, `agentvault-mcp.exe` y `av.exe` en `%LOCALAPPDATA%\Programs\AgentVault`, con accesos directos y desinstalador. Generado con NSIS.
+- **Windows portable**: `AgentVault-0.1.1-windows-x64.zip` para ejecutar los `.exe` directamente sin instalar.
+- **Linux x64**: `AgentVault-0.1.1-linux-x64.tar.gz` con `agentvault`, `agentvault-mcp` y `av` (compilado en Debian bookworm, glibc). Para la GUI instala las dependencias nativas de GPUI (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); también puedes compilar desde código con `cargo xtask release`.
 - **Integridad**: todos los artefactos publicados van acompañados de `SHA256SUMS.txt`.
 - El proyecto no usa firmas de código ni auditorías externas: SmartScreen puede mostrar un aviso al abrir el `.exe`; el código es abierto y verificable.
 

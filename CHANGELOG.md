@@ -2,6 +2,12 @@
 
 Todos los cambios notables de AgentVault se documentan aquí. Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado semántico. Proyecto open source bajo licencia MIT.
 
+## [0.1.1] - 2026-12-15
+
+### Fixed
+
+- **Windows GUI subsystem**: `agentvault.exe` ahora se compila como aplicación GUI (`windows_subsystem = "windows"`) en lugar de consola; ya no se abre una ventana CMD detrás de la app ni cerrar esa consola termina con el proceso.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added
