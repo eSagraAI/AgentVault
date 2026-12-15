@@ -2,6 +2,14 @@
   <img src="assets/branding/agentvault-banner-es.png" alt="AgentVault — Tu bóveda. Para ti y para tus agentes." width="880">
 </div>
 
+<div align="center">
+  <a href="assets/video/agentvault-launch.mp4">
+    <img src="assets/video/agentvault-launch-poster.jpg" alt="Vídeo de lanzamiento de AgentVault (40 s)" width="880">
+  </a>
+  <br>
+  <a href="assets/video/agentvault-launch.mp4"><strong>▶ Ver el vídeo de lanzamiento (40 s)</strong></a>
+</div>
+
 # AgentVault
 
 **Español** · [English](README.en.md) · [简体中文](README.zh-CN.md)
