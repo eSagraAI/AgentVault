@@ -459,27 +459,49 @@ impl AppView {
                     self.reply_ipc(respond, &client_name, tool, Some(id), response, "error", cx);
                     return;
                 };
-                if self.has_grant(&client_name, id, AgentScope::SecretUse) {
-                    self.copy_value(value, true, cx);
-                    let response = AppResponse::SecretUsed {
-                        id,
-                        field: field.clone(),
-                        action: "clipboard".to_string(),
-                        clipboard_clear_seconds: 20,
-                    };
-                    self.reply_ipc(
-                        respond,
-                        &client_name,
-                        tool,
-                        Some(id),
-                        response,
-                        "allowed",
-                        cx,
+
+                let target = if action == SecretAction::Type {
+                    typing::foreground_target().or_else(|| self.recent_target())
+                } else {
+                    None
+                };
+                if action == SecretAction::Type && target.is_none() {
+                    let response = error_response(
+                        "no_target_window",
+                        t(
+                            "No hay una ventana externa enfocada para insertar. Enfoca la aplicación de destino y reintenta, o solicita action=clipboard.",
+                            "No external window is focused for insertion. Focus the target application and retry, or request action=clipboard.",
+                        ),
                     );
+                    self.reply_ipc(respond, &client_name, tool, Some(id), response, "error", cx);
+                    return;
+                }
+                if let Some(target) = target.as_ref() {
+                    self.last_target = Some((target.clone(), Instant::now()));
+                }
+                let target_hwnd = target.as_ref().map(WindowTarget::key);
+                if self.has_grant(&client_name, id, &field, action, target_hwnd) {
+                    let response =
+                        self.execute_secret_action(id, &field, action, value, target.as_ref(), cx);
+                    let outcome = if matches!(response, AppResponse::Error(_)) {
+                        "error"
+                    } else {
+                        "allowed"
+                    };
+                    self.reply_ipc(respond, &client_name, tool, Some(id), response, outcome, cx);
                     return;
                 }
                 let item_title = item.title.clone();
                 let label = field_label(&field);
+                let tool_label = match action {
+                    SecretAction::Type => t(
+                        "Insertar secreto en la ventana",
+                        "Insert secret into window",
+                    ),
+                    SecretAction::Clipboard => {
+                        t("Copiar secreto al portapapeles", "Copy secret to clipboard")
+                    }
+                };
                 self.queue_approval(
                     client_name,
                     tool,
@@ -602,9 +624,13 @@ impl AppView {
             Some(approval.item_id),
             "denied",
         );
-        let _ = approval
-            .respond
-            .try_send(error_response("denied", "El usuario denegó la solicitud."));
+        let _ = approval.respond.try_send(error_response(
+            "denied",
+            t(
+                "El usuario denegó la solicitud.",
+                "The user denied the request.",
+            ),
+        ));
         cx.notify();
     }
 
@@ -620,7 +646,10 @@ impl AppView {
         );
         let _ = approval.respond.try_send(error_response(
             "expired",
-            "La solicitud de aprobación caducó.",
+            t(
+                "La solicitud de aprobación caducó.",
+                "The approval request expired.",
+            ),
         ));
         cx.notify();
     }

@@ -491,7 +491,9 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "serde_json",
+ "sys-locale",
  "uuid",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

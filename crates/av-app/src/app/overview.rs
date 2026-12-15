@@ -74,7 +74,7 @@ impl AppView {
             health.score.to_string()
         };
         let health_hint = if health.logins == 0 {
-            "Añade accesos para medirla".to_string()
+            t("Añade accesos para medirla", "Add logins to measure it").to_string()
         } else if health.weak == 0 && health.reused == 0 {
             t_fmt!("{} · todo en orden", "{} · all clear", health.label)
         } else {
@@ -160,7 +160,7 @@ impl AppView {
                 .py(px(28.0))
                 .text_size(px(12.5))
                 .text_color(rgb(theme::MUTED))
-                .child("Aún no hay elementos recientes.")
+                .child(t("Aún no hay elementos recientes.", "No recent items yet."))
                 .into_any_element()
         } else {
             div()

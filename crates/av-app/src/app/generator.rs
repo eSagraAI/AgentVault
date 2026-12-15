@@ -212,8 +212,8 @@ impl AppView {
         let mut options: Vec<AnyElement> = Vec::new();
         if password_mode {
             options.push(stepper_row(
-                "Longitud",
-                format!("{} caracteres", generator.length),
+                t("Longitud", "Length"),
+                t_fmt!("{} caracteres", "{} characters", generator.length),
                 generator.length > MIN_PASSWORD_LENGTH,
                 generator.length < MAX_PASSWORD_LENGTH,
                 cx.listener(|this, _, _, cx| {

@@ -126,19 +126,37 @@ impl AppView {
             return;
         }
         if state.current.is_empty() {
-            state.error = Some("Introduce tu contraseña maestra actual.".to_string());
+            state.error = Some(
+                t(
+                    "Introduce tu contraseña maestra actual.",
+                    "Enter your current master password.",
+                )
+                .to_string(),
+            );
             state.active = 0;
             cx.notify();
             return;
         }
         if state.new.chars().count() < 8 {
-            state.error = Some("La nueva contraseña debe tener al menos 8 caracteres.".to_string());
+            state.error = Some(
+                t(
+                    "La nueva contraseña debe tener al menos 8 caracteres.",
+                    "The new password must be at least 8 characters long.",
+                )
+                .to_string(),
+            );
             state.active = 1;
             cx.notify();
             return;
         }
         if state.new != state.confirm {
-            state.error = Some("Las contraseñas nuevas no coinciden.".to_string());
+            state.error = Some(
+                t(
+                    "Las contraseñas nuevas no coinciden.",
+                    "The new passwords do not match.",
+                )
+                .to_string(),
+            );
             state.active = 2;
             cx.notify();
             return;
@@ -149,7 +167,7 @@ impl AppView {
                     "Elige una contraseña más fuerte: mezcla mayúsculas, números y símbolos.",
                     "Choose a stronger password: mix uppercase, numbers and symbols.",
                 )
-                    .to_string(),
+                .to_string(),
             );
             state.active = 1;
             cx.notify();
@@ -187,9 +205,11 @@ impl AppView {
                     state.confirm.clear();
                     if let Err(err) = result {
                         state.error = Some(match err {
-                            av_core::VaultError::InvalidPassword => {
-                                "La contraseña maestra actual no es correcta.".to_string()
-                            }
+                            av_core::VaultError::InvalidPassword => t(
+                                "La contraseña maestra actual no es correcta.",
+                                "The current master password is incorrect.",
+                            )
+                            .to_string(),
                             av_core::VaultError::InvalidInput(message) => message,
                             other => other.to_string(),
                         });
@@ -197,7 +217,13 @@ impl AppView {
                 }
                 if success {
                     app.change_password = None;
-                    app.show_toast("Contraseña maestra actualizada.", cx);
+                    app.show_toast(
+                        t(
+                            "Contraseña maestra actualizada.",
+                            "Master password updated.",
+                        ),
+                        cx,
+                    );
                 }
                 cx.notify();
             })
@@ -215,7 +241,10 @@ impl AppView {
                 t("CONTRASEÑA ACTUAL", "CURRENT PASSWORD"),
                 "change-current",
                 &state.current,
-                "Tu contraseña maestra actual",
+                t(
+                    "Tu contraseña maestra actual",
+                    "Your current master password",
+                ),
             ),
             (
                 t("NUEVA CONTRASEÑA", "NEW PASSWORD"),

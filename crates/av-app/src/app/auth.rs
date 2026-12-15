@@ -233,11 +233,15 @@ impl AppView {
             Some("•".repeat(self.confirm_password.chars().count()))
         };
 
-        let mut field_column = div()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(components::field_label("CONTRASEÑA MAESTRA"));
+        let mut field_column =
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(components::field_label(t(
+                    "CONTRASEÑA MAESTRA",
+                    "MASTER PASSWORD",
+                )));
 
         let master_display: AnyElement = match master_value {
             Some(text) => div()
@@ -322,10 +326,10 @@ impl AppView {
 
             field_column =
                 field_column
-                    .child(
-                        div()
-                            .mt(px(4.0))
-                    )
+                    .child(div().mt(px(4.0)).child(components::field_label(t(
+                        "CONFIRMAR CONTRASEÑA",
+                        "CONFIRM PASSWORD",
+                    ))))
                     .child(
                         components::input_shell(confirm_active, self.error.is_some())
                             .id("confirm-password-input")

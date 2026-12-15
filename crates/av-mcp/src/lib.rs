@@ -601,6 +601,18 @@ impl AgentVaultServer {
         &self,
         Parameters(args): Parameters<UseSecretArgs>,
     ) -> Result<Json<SecretUsedOutput>, McpError> {
+        let action = match args.action.as_deref() {
+            None | Some("type") => SecretAction::Type,
+            Some("clipboard") => SecretAction::Clipboard,
+            Some(other) => {
+                return Err(McpError::invalid_params(
+                    format!(
+                        "unsupported use_secret action '{other}' (expected 'type' or 'clipboard')"
+                    ),
+                    None,
+                ));
+            }
+        };
         let response = call_bridge_blocking(AppRequest::UseSecret {
             id: args.id,
             field: args.field,

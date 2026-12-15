@@ -486,7 +486,7 @@ impl ItemModal {
                                     "La fecha de caducidad debe tener el formato AAAA-MM-DD.",
                                     "The expiry date must use the YYYY-MM-DD format.",
                                 )
-                                    .to_string()
+                                .to_string()
                             },
                         )?;
                         Some(chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(
@@ -643,13 +643,21 @@ pub(crate) fn password_strength(password: &str) -> Strength {
 
 pub(crate) fn friendly_error(error: &VaultError) -> String {
     match error {
-        VaultError::InvalidPassword => {
-            "Contraseña maestra incorrecta o la bóveda fue alterada.".to_string()
-        }
-        VaultError::AlreadyExists(_) => "Ya existe una bóveda en esa ruta.".to_string(),
-        VaultError::InvalidInput(message) if message.contains("master password") => {
-            "La contraseña maestra debe tener al menos 8 caracteres.".to_string()
-        }
+        VaultError::InvalidPassword => t(
+            "Contraseña maestra incorrecta o la bóveda fue alterada.",
+            "Incorrect master password or the vault was tampered with.",
+        )
+        .to_string(),
+        VaultError::AlreadyExists(_) => t(
+            "Ya existe una bóveda en esa ruta.",
+            "A vault already exists at that path.",
+        )
+        .to_string(),
+        VaultError::InvalidInput(message) if message.contains("master password") => t(
+            "La contraseña maestra debe tener al menos 8 caracteres.",
+            "The master password must be at least 8 characters long.",
+        )
+        .to_string(),
         VaultError::InvalidInput(message) => message.clone(),
         VaultError::Io(err) => t_fmt!(
             "No se pudo acceder al archivo de la bóveda: {}",
@@ -1387,8 +1395,8 @@ impl AppView {
                 PaletteAction::ShowAgents,
             ),
             (
-                "Abrir generador",
-                "Contraseñas y frases de paso",
+                t("Abrir generador", "Open generator"),
+                t("Contraseñas y frases de paso", "Passwords and passphrases"),
                 "icons/key.svg",
                 theme::MINT,
                 PaletteAction::OpenGenerator,
@@ -1442,8 +1450,8 @@ impl AppView {
                 if entries.len() >= 10 {
                     break;
                 }
-                let title = format!("Ir a {}", theme::category_label(*kind));
-                let subtitle = format!("Filtrar por {}", theme::kind_label(*kind));
+                let title = t_fmt!("Ir a {}", "Go to {}", theme::category_label(*kind));
+                let subtitle = t_fmt!("Filtrar por {}", "Filter by {}", theme::kind_label(*kind));
                 if matches(&title, &subtitle) {
                     entries.push(PaletteEntry {
                         title,

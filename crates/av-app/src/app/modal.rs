@@ -23,7 +23,10 @@ impl AppView {
             t("TÍTULO", "TITLE"),
             SharedString::from("modal-title"),
             &modal.title,
-            "Ej. GitHub, correo del trabajo…",
+            t(
+                "Ej. GitHub, correo del trabajo…",
+                "e.g. GitHub, work email…",
+            ),
             Field::ModalTitle,
             self.active_field == Some(Field::ModalTitle),
             false,
