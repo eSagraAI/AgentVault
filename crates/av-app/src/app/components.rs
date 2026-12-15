@@ -1,10 +1,10 @@
 use crate::theme::MotionExt as _;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use av_core::ItemKind;
 use gpui::{
-    Animation, AnyElement, App, ClickEvent, Div, Rgba, Role, SharedString, Svg, Transformation,
-    Window, div, img, percentage, prelude::*, px, rgb, svg,
+    Animation, AnyElement, App, ClickEvent, Div, Image, ImageSource, ObjectFit, Rgba, Role,
+    SharedString, Svg, Transformation, Window, div, img, percentage, prelude::*, px, rgb, svg,
 };
 
 use crate::theme;
@@ -189,6 +189,74 @@ pub(crate) fn kind_tile(kind: ItemKind, size: f32) -> Div {
         .rounded(px(size * 0.30))
         .bg(theme::alpha(color, 0.13))
         .border_1()
+        .border_color(theme::alpha(color, 0.18))
+        .child(icon(theme::kind_icon(kind), size * 0.48, rgb(color)))
+}
+
+fn tile_color(seed: &str) -> u32 {
+    let palette = [
+        theme::mint(),
+        theme::sky(),
+        theme::iris(),
+        theme::violet(),
+        theme::amber(),
+        theme::rose(),
+    ];
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in seed.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    palette[(hash as usize) % palette.len()]
+}
+
+/// Renders an item's identity tile: cached site icon, a deterministic
+/// monogram for logins, or the generic kind glyph for non-login items.
+pub(crate) fn item_tile(
+    kind: ItemKind,
+    site: Option<&str>,
+    title: &str,
+    image: Option<Arc<Image>>,
+    size: f32,
+) -> Div {
+    let base = div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(size))
+        .rounded(px(size * 0.30))
+        .border_1()
+        .overflow_hidden();
+
+    if let Some(image) = image {
+        return base
+            .bg(theme::tint(0.07))
+            .border_color(theme::tint(0.12))
+            .child(
+                img(ImageSource::Image(image))
+                    .size(px(size * 0.64))
+                    .object_fit(ObjectFit::Contain),
+            );
+    }
+
+    let initial = site
+        .or_else(|| (kind == ItemKind::Login).then_some(title))
+        .and_then(|value| value.chars().find(|ch| ch.is_alphanumeric()))
+        .map(|ch| ch.to_uppercase().to_string());
+
+    if let Some(initial) = initial {
+        let color = tile_color(site.unwrap_or(title));
+        return base
+            .bg(theme::alpha(color, 0.16))
+            .border_color(theme::alpha(color, 0.24))
+            .text_size(px(size * 0.44))
+            .font_weight(theme::WEIGHT_BOLD)
+            .text_color(rgb(color))
+            .child(initial);
+    }
+
+    let color = theme::kind_color(kind);
+    base.bg(theme::alpha(color, 0.13))
         .border_color(theme::alpha(color, 0.18))
         .child(icon(theme::kind_icon(kind), size * 0.48, rgb(color)))
 }

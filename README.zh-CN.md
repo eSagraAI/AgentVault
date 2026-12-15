@@ -50,7 +50,7 @@
 | **本地协议**（`av-ipc`） | 换行分隔 JSON 协议、握手、作用域（`vault_status`、`vault_search`、`secret_use`、`vault_write`）、本地传输（Windows 命名管道 / Unix socket），以及**绝不包含密钥**的 DTO。 |
 | **本地 MCP**（`av-mcp`） | 基于 `rmcp 3.14` 的 stdio 服务器。工具：`vault_status`、`search_items`、`list_items`、`get_item`（始终脱敏）、`use_secret`（审批 + 直接输入或剪贴板，不返回密钥）、`vault_health`、`generate_password`、`generate_passphrase`。 |
 | **远程 MCP**（`av-mcp`） | 在 `127.0.0.1:8788/mcp` 提供 Streamable HTTP，强制 Bearer token，供 Muse、Rockbot 等智能体通过 Tailscale 或 Cloudflare Tunnel 使用；**设置 → MCP 与远程智能体**支持本地/远程模式、自动创建 `tailscale serve --https=8443` 链接、复制 URL/token/命令以及完整的 ES/EN 提示词（MCP + sync）和全局智能体开关。 |
-| **桌面端**（`av-app`） | 引导/解锁、带本地健康度的概览、搜索/筛选、仅用户可见的详情展示、收藏、带确认的编辑/删除、6 种项目类型、带倒计时的 TOTP、**生成器**（密码与助记短语）、**命令面板（Ctrl+K）**、**设置**（修改主密码）、带细粒度权限的**智能体审批**弹窗、带历史与临时授权的**智能体活动**页面，以及**自动跟随系统语言（西班牙语/英语）并可在侧边栏手动切换的界面**。 |
+| **桌面端**（`av-app`） | 引导/解锁、带本地健康度的概览、搜索/筛选、仅用户可见的详情展示、收藏、带确认的编辑/删除、6 种项目类型、带倒计时的 TOTP、**生成器**（密码与助记短语）、**命令面板（Ctrl+K）**、**自动站点图标**（直接从站点获取 favicon、本地缓存，失败时回退为字母徽标）、**设置**（修改主密码）、带细粒度权限的**智能体审批**弹窗、带历史与临时授权的**智能体活动**页面，以及**自动跟随系统语言（西班牙语/英语）并可在侧边栏手动切换的界面**。 |
 | **CLI**（`av-cli`） | `av` 二进制：`status`、`lock`、`generate`、`doctor`、`mcp-config`、`import`、`export`、`change-password`、`sync`、`sync-config`。不接受命令行密码参数。 |
 | **零知识同步**（`av-sync`、`av-relay`） | 私有本地 relay（`agentvault-relay`）或通过 Cloudflare Tunnel 暴露；只传输加密后的 `.avault`，使用乐观 ETag、Bearer token，并在客户端按时间戳、回收站和 tombstone 合并。设置页支持自动同步和手动同步。 |
 | **本地自动化**（`xtask`） | `cargo xtask ci`（fmt + clippy + tests）、`dev` 与 `release` 配置、可选 hooks。不使用 GitHub Actions。 |

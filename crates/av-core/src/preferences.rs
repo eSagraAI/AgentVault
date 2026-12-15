@@ -72,6 +72,8 @@ pub struct AppPreferences {
     pub check_updates: bool,
     /// Download and install updates automatically when detected (opt-in).
     pub auto_update: bool,
+    /// Fetch website icons directly from saved login origins and cache them.
+    pub fetch_site_icons: bool,
 }
 
 impl Default for AppPreferences {
@@ -87,6 +89,7 @@ impl Default for AppPreferences {
             background_on_close: false,
             check_updates: true,
             auto_update: false,
+            fetch_site_icons: true,
         }
     }
 }
@@ -172,6 +175,7 @@ mod tests {
         assert!(!prefs.background_on_close);
         assert!(prefs.check_updates);
         assert!(!prefs.auto_update);
+        assert!(prefs.fetch_site_icons);
         assert_eq!(prefs.theme, ThemePreference::Dark);
         assert_eq!(prefs.language, LanguagePreference::Auto);
     }
@@ -197,6 +201,7 @@ mod tests {
             background_on_close: true,
             check_updates: false,
             auto_update: true,
+            fetch_site_icons: false,
             ..AppPreferences::default()
         };
         save_preferences(&path, &prefs).unwrap();
@@ -210,6 +215,7 @@ mod tests {
         assert!(loaded.background_on_close);
         assert!(!loaded.check_updates);
         assert!(loaded.auto_update);
+        assert!(!loaded.fetch_site_icons);
 
         prefs.auto_lock_secs = 0;
         save_preferences(&path, &prefs).unwrap();

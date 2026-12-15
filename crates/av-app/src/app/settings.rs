@@ -895,6 +895,42 @@ impl AppView {
                         .into_any_element(),
                 ),
                 pref_row(
+                    t("Iconos de sitios", "Site icons").to_string(),
+                    Some(
+                        t(
+                            "Descarga el icono directamente del dominio del login (sin servicios de terceros) y lo guarda en caché local.",
+                            "Fetches the icon directly from the login's domain (no third-party services) and caches it locally.",
+                        )
+                        .to_string(),
+                    ),
+                    toggle_switch(
+                        "pref-site-icons",
+                        t("Iconos de sitios", "Site icons"),
+                        prefs.fetch_site_icons,
+                        cx.listener(|this, _, _, cx| {
+                            this.set_fetch_site_icons_pref(
+                                !this.preferences.fetch_site_icons,
+                                cx,
+                            )
+                        }),
+                    ),
+                ),
+                pref_row(
+                    t("Caché de iconos", "Icon cache").to_string(),
+                    Some(
+                        t(
+                            "Borra los iconos descargados y los vuelve a cargar para los accesos actuales.",
+                            "Clears downloaded icons and reloads them for current logins.",
+                        )
+                        .to_string(),
+                    ),
+                    action_button(
+                        "settings-refresh-icons",
+                        t("Refrescar", "Refresh"),
+                        cx.listener(|this, _, _, cx| this.refresh_site_icons(cx)),
+                    ),
+                ),
+                pref_row(
                     t("Reducir movimiento", "Reduce motion").to_string(),
                     Some(
                         t(

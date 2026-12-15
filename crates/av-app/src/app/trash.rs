@@ -50,7 +50,13 @@ impl AppView {
                     .bg(theme::tint(0.03))
                     .border_1()
                     .border_color(theme::tint(0.06))
-                    .child(components::kind_tile(summary.kind, 38.0))
+                    .child(components::item_tile(
+                        summary.kind,
+                        summary.site.as_deref(),
+                        &summary.title,
+                        self.site_icon_for(summary.site.as_deref()),
+                        38.0,
+                    ))
                     .child(
                         div()
                             .flex_1()

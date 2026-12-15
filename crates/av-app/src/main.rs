@@ -4,6 +4,7 @@ mod app;
 mod assets;
 mod i18n;
 mod mcp_remote;
+mod site_icons;
 mod tailscale;
 mod theme;
 mod tray;
