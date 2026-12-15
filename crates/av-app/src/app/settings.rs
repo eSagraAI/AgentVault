@@ -542,6 +542,12 @@ impl AppView {
     pub(crate) fn set_trash_retention_pref(&mut self, days: u32, cx: &mut Context<Self>) {
         self.preferences.trash_retention_days = days;
         self.persist_preferences(cx);
+        if let Some(session) = self.session.as_mut() {
+            let purged = session.purge_expired_trash(days, chrono::Utc::now());
+            if purged > 0 {
+                let _ = session.save();
+            }
+        }
         cx.notify();
     }
 

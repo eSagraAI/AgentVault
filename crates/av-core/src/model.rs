@@ -82,6 +82,9 @@ pub struct Vault {
     pub name: String,
     /// All encrypted items, in insertion order.
     pub items: Vec<Item>,
+    /// Soft-deleted items awaiting permanent deletion or restoration.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trash: Vec<TrashedItem>,
     /// Creation timestamp (UTC).
     pub created_at: DateTime<Utc>,
     /// Last modification timestamp (UTC).
@@ -103,10 +106,20 @@ impl Vault {
             id: Uuid::new_v4(),
             name,
             items: Vec::new(),
+            trash: Vec::new(),
             created_at: now,
             updated_at: now,
         }
     }
+}
+
+/// A soft-deleted item kept in the encrypted vault until purged or restored.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TrashedItem {
+    /// The item payload, kept encrypted at rest with the vault.
+    pub item: Item,
+    /// When the item was moved to the trash (UTC).
+    pub deleted_at: DateTime<Utc>,
 }
 
 /// A stored item with metadata and kind-specific encrypted fields.

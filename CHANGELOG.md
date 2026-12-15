@@ -12,6 +12,7 @@ Todos los cambios notables de AgentVault se documentan aquí. Formato basado en 
 - **Llavero del SO opcional**: guarda/lee la contraseña maestra con el llavero nativo (Windows Credential Manager, macOS Keychain, Linux Secret Service) cuando se activa; botón de desbloqueo en la pantalla de bloqueo.
 - **Actualizaciones desde GitHub Releases**: comprobación al iniciar (configurable), aviso en la barra superior, botón de instalación con verificación SHA-256 en Windows, opción de instalación automática y Salir explícito.
 - **Segundo plano al cerrar**: preferencia para minimizar AgentVault al cerrar la ventana manteniendo activo el puente MCP; `Salir de AgentVault` termina el proceso.
+- **Papelera cifrada con TTL**: borrar mueve el elemento a la papelera dentro del payload cifrado; vista Papelera con restaurar, eliminar definitivamente, vaciar y purga automática al desbloquear/cada segundo según los días configurados (7/30/90/365). Confirmación para borrados permanentes y entrada en command palette.
 
 ### Fixed
 

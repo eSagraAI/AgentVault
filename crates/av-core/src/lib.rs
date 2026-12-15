@@ -35,7 +35,8 @@ pub use health::{HealthReport, OLD_PASSWORD_DAYS, analyze_health, password_stren
 pub use keychain::{delete_vault_password, load_vault_password, store_vault_password};
 pub use model::{
     ApiKeyData, CreditCardData, IdentityData, Item, ItemData, ItemDraft, ItemKind, ItemSummary,
-    LoginData, Secret, SecretString, SecureNoteData, SshKeyData, VAULT_SCHEMA_VERSION, Vault,
+    LoginData, Secret, SecretString, SecureNoteData, SshKeyData, TrashedItem, VAULT_SCHEMA_VERSION,
+    Vault,
 };
 pub use paths::{default_data_dir, default_vault_path, resolve_vault_path};
 pub use preferences::{
