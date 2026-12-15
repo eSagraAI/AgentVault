@@ -276,7 +276,13 @@ impl AppView {
                             .flex()
                             .items_center()
                             .gap(px(13.0))
-                            .child(components::kind_tile(modal.kind, 44.0))
+                            .child(components::item_tile(
+                                modal.kind,
+                                None,
+                                &modal.title,
+                                None,
+                                44.0,
+                            ))
                             .child(
                                 div()
                                     .flex()

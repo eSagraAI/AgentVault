@@ -167,7 +167,8 @@ Además del invariante de que los agentes nunca reciben secretos, todas las cade
 ## 8. Privacidad y red
 
 - Sin telemetría ni analytics.
-- La app solo hace peticiones de red si el usuario activa la comprobación de GitHub Releases o configura un relay de sync; `av-core` no abre red salvo en `av_core::sync` cuando se invoca explícitamente.
+- La app solo hace peticiones de red para: comprobar GitHub Releases (configurable, activo por defecto), sincronizar con el relay configurado y descargar iconos de sitios de los logins (configurable, activo por defecto). `av-core` no abre red salvo en `av_core::sync` cuando se invoca explícitamente; la extracción del host para iconos es pura y sin red.
+- **Iconos de sitios**: la descarga va directamente al dominio del login o a los recursos de icono declarados por su propia página (`<link rel="icon">`), nunca a un servicio de favicons de terceros. Solo HTTPS, hosts y resoluciones DNS públicas (se rechazan loopback, IPs privadas, link-local, CGNAT, benchmarking y documentación), sin cookies, autenticación ni redirecciones, con timeout de 4 s y máximo 512 KB. Solo se aceptan imágenes raster que se decodifican, recortan a 64×64 y re-codifican como PNG (se rechaza SVG remoto). La caché vive junto a la bóveda como `icons/<sha256(host)>.png` (el nombre no revela el dominio) y se puede desactivar en **Ajustes → Iconos de sitios**.
 - `av-mcp` y el puente IPC local no usan red; `rmcp` está limitado a `server`, `transport-io`, `macros`, `base64`.
 - El canal interproceso de agentes es el endpoint local del usuario (named pipe / Unix socket).
 
@@ -192,4 +193,5 @@ Proyecto open source. Si detectas una vulnerabilidad, evita publicar detalles ex
 - [ ] ¿Nueva herramienta MCP? → scope mínimo, sin secretos en descripción/logs; si usa secretos, solo vía aprobación y sin devolver el valor; test de denegación y de no fuga.
 - [ ] ¿Se preserva la escritura atómica y los permisos?
 - [ ] ¿Tests sin secretos reales ni red?
+- [ ] ¿Nueva petición de red? → justificar origen directo, validar host público, aplicar timeouts/límites y no enviar secretos ni cookies.
 - [ ] ¿Un cambio de sync deja claro que el relay solo ve ciphertext y metadatos? ¿Los tests no envían secretos en claro ni aceptan ETags obsoletos?

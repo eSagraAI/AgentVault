@@ -150,6 +150,7 @@ fn sanitize_agent_response(response: AppResponse, redactor: &Redactor) -> AppRes
                 .map(|mut item| {
                     item.title = redactor.redact(&item.title);
                     item.subtitle = item.subtitle.as_deref().map(|value| redactor.redact(value));
+                    item.site = item.site.as_deref().map(|value| redactor.redact(value));
                     item.tags = item.tags.iter().map(|tag| redactor.redact(tag)).collect();
                     item
                 })
@@ -1538,6 +1539,7 @@ mod tests {
                     "token={}",
                     concat!("ghp_", "abcdefghijklmnopqrstuvwxyz123456")
                 )),
+                site: None,
                 favorite: false,
                 tags: vec!["hunter2-uncommon".to_string()],
                 updated_at: Utc::now(),

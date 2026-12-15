@@ -376,6 +376,9 @@ pub struct ItemSummary {
     pub kind: ItemKind,
     /// Non-secret hint (username, provider, email, URL). Never a password or key.
     pub subtitle: Option<String>,
+    /// Normalized public website host for login icons (non-secret metadata).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<String>,
     /// Whether the item is pinned.
     pub favorite: bool,
     /// Tags.
@@ -392,11 +395,16 @@ impl Item {
 
     /// Builds a non-secret summary. Secrets and notes are never included.
     pub fn to_summary(&self) -> ItemSummary {
+        let site = match &self.data {
+            ItemData::Login(login) => crate::site::host_from_urls(&login.urls),
+            _ => None,
+        };
         ItemSummary {
             id: self.id,
             title: self.title.clone(),
             kind: self.kind(),
             subtitle: self.subtitle(),
+            site,
             favorite: self.favorite,
             tags: self.tags.clone(),
             updated_at: self.updated_at,
@@ -474,5 +482,37 @@ impl Item {
             .collect::<Vec<_>>()
             .join("\n")
             .to_lowercase()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summary_exposes_normalized_site_for_login() {
+        let item = Item {
+            id: Uuid::nil(),
+            title: "NordVPN".to_string(),
+            favorite: false,
+            tags: Vec::new(),
+            notes: None,
+            data: ItemData::Login(LoginData::new(
+                "user@example.test",
+                SecretString::from("pw"),
+                vec!["https://www.nordvpn.com/login".to_string()],
+            )),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        assert_eq!(item.to_summary().site.as_deref(), Some("nordvpn.com"));
+
+        let note = Item {
+            data: ItemData::SecureNote(SecureNoteData {
+                body: SecretString::from("note"),
+            }),
+            ..item
+        };
+        assert_eq!(note.to_summary().site, None);
     }
 }

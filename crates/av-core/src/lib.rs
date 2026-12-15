@@ -21,6 +21,7 @@ pub mod model;
 pub mod paths;
 pub mod preferences;
 pub mod redact;
+pub mod site;
 pub mod sync;
 pub mod totp;
 pub mod transfer;
@@ -46,6 +47,7 @@ pub use preferences::{
     load_preferences, resolve_preferences_path, save_preferences,
 };
 pub use redact::{REDACTED_SECRET, Redactor, redact_text};
+pub use site::{host_from_url, host_from_urls, normalize_public_host, normalize_site_host};
 pub use sync::{
     DEFAULT_RELAY_URL, MAX_BLOB_BYTES, SYNC_CONFIG_SCHEMA_VERSION, SYNC_TOKEN_ENV, SyncConfig,
     SyncError, SyncReport, VaultMeta, load_sync_config, save_sync_config, sync_config_path,

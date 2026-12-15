@@ -316,7 +316,13 @@ impl AppView {
             .hover(|style| style.bg(theme::tint(0.06)))
             .active(|style| style.opacity(0.82))
             .on_click(cx.listener(move |this, _, _, cx| this.open_item(id, cx)))
-            .child(components::kind_tile(summary.kind, 36.0))
+            .child(components::item_tile(
+                summary.kind,
+                summary.site.as_deref(),
+                &summary.title,
+                self.site_icon_for(summary.site.as_deref()),
+                36.0,
+            ))
             .child(
                 div()
                     .flex_1()

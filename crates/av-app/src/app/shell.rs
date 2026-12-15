@@ -1147,7 +1147,13 @@ impl AppView {
             .hover(|style| style.bg(theme::tint(0.045)))
             .active(|style| style.opacity(0.82))
             .on_click(cx.listener(move |this, _, _, cx| this.select_item(id, cx)))
-            .child(components::kind_tile(summary.kind, 38.0))
+            .child(components::item_tile(
+                summary.kind,
+                summary.site.as_deref(),
+                &summary.title,
+                self.site_icon_for(summary.site.as_deref()),
+                38.0,
+            ))
             .child(
                 div()
                     .flex_1()
@@ -1223,6 +1229,8 @@ impl AppView {
         let accent = theme::kind_color(kind);
         let item_id = item.id;
         let delete_title = item.title.clone();
+        let site = item.to_summary().site;
+        let site_icon = self.site_icon_for(site.as_deref());
 
         let mut rows: Vec<Div> = Vec::new();
         let mut extra_sections: Vec<AnyElement> = Vec::new();
@@ -1550,7 +1558,13 @@ impl AppView {
                                 }),
                             ))
                         })
-                        .child(components::kind_tile(kind, 48.0))
+                        .child(components::item_tile(
+                            kind,
+                            site.as_deref(),
+                            &item.title,
+                            site_icon,
+                            48.0,
+                        ))
                         .child(
                             div()
                                 .flex()

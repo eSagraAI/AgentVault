@@ -774,6 +774,7 @@ pub struct AppView {
     pub(crate) update_checking: bool,
     pub(crate) update_installing: bool,
     pub(crate) update_message: Option<String>,
+    pub(crate) site_icons: crate::site_icons::SiteIconState,
 }
 
 impl AppView {
@@ -886,6 +887,7 @@ impl AppView {
             update_checking: false,
             update_installing: false,
             update_message: None,
+            site_icons: crate::site_icons::SiteIconState::default(),
         };
 
         cx.spawn(async move |this, cx| {
@@ -1358,7 +1360,7 @@ impl AppView {
                                     keychain_secret.as_ref().map(|secret| secret.as_str()),
                                     cx,
                                 );
-                                app.on_unlocked(session);
+                                app.on_unlocked(session, cx);
                             }
                             Err(err) => app.error = Some(friendly_error(&err)),
                         }
@@ -1406,7 +1408,7 @@ impl AppView {
                                     keychain_secret.as_ref().map(|secret| secret.as_str()),
                                     cx,
                                 );
-                                app.on_unlocked(session);
+                                app.on_unlocked(session, cx);
                             }
                             Err(err) => app.error = Some(friendly_error(&err)),
                         }
@@ -1467,7 +1469,7 @@ impl AppView {
         }
     }
 
-    fn on_unlocked(&mut self, mut session: VaultSession) {
+    fn on_unlocked(&mut self, mut session: VaultSession, cx: &mut Context<Self>) {
         let purged =
             session.purge_expired_trash(self.preferences.trash_retention_days, chrono::Utc::now());
         if purged > 0 {
@@ -1495,6 +1497,8 @@ impl AppView {
         self.session = Some(session);
         self.screen = Screen::Unlocked;
         self.last_activity = std::time::Instant::now();
+        self.site_icons.failed.clear();
+        self.queue_site_icons(cx);
     }
 
     pub(crate) fn toggle_locale(&mut self, cx: &mut Context<Self>) {
@@ -1514,6 +1518,11 @@ impl AppView {
     pub(crate) fn lock_vault(&mut self, cx: &mut Context<Self>) {
         self.deny_all_pending_on_lock(cx);
         self.grants.clear();
+        self.site_icons.generation = self.site_icons.generation.wrapping_add(1);
+        self.site_icons.images.clear();
+        self.site_icons.queue.clear();
+        self.site_icons.queued.clear();
+        self.site_icons.failed.clear();
         self.session = None;
         self.password.zeroize();
         self.password.clear();
@@ -1585,6 +1594,7 @@ impl AppView {
                 self.selected_filter = Filter::All;
                 self.search_query.clear();
                 self.reveal_current = false;
+                self.queue_site_icons(cx);
                 self.show_toast(
                     match purpose {
                         ModalPurpose::Create => t("Elemento guardado.", "Item saved."),
@@ -2577,6 +2587,25 @@ mod ui_tests {
         assert_eq!(saved.theme, ThemePreference::Dark);
         assert_eq!(saved.auto_lock_secs, 120);
         assert!(saved.background_on_close);
+        assert!(saved.fetch_site_icons);
+
+        app.update(&mut vcx, |app, cx| {
+            app.set_fetch_site_icons_pref(false, cx);
+            app.refresh_site_icons(cx);
+        });
+        assert!(
+            !av_core::load_preferences(&preferences_path)
+                .unwrap()
+                .fetch_site_icons
+        );
+        app.update(&mut vcx, |app, cx| {
+            app.set_fetch_site_icons_pref(true, cx);
+        });
+        assert!(
+            av_core::load_preferences(&preferences_path)
+                .unwrap()
+                .fetch_site_icons
+        );
 
         app.update(&mut vcx, |app, cx| {
             app.set_sync_auto_pref(true, cx);
