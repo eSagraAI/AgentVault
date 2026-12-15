@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="1600" y2="1000" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#08101D"/>
+      <stop offset="0.5" stop-color="#070C16"/>
+      <stop offset="1" stop-color="#0A1224"/>
+    </linearGradient>
+    <radialGradient id="mint" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(230 110) rotate(38) scale(540 420)">
+      <stop stop-color="#5EEAD4" stop-opacity="0.62"/>
+      <stop offset="0.55" stop-color="#2DD4BF" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="iris" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1400 860) rotate(-132) scale(620 520)">
+      <stop stop-color="#818CF8" stop-opacity="0.58"/>
+      <stop offset="0.5" stop-color="#6366F1" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#6366F1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sky" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1120 80) rotate(150) scale(420 330)">
+      <stop stop-color="#38BDF8" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="warm" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(760 960) rotate(-80) scale(460 250)">
+      <stop stop-color="#FDBA74" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#FDBA74" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="blur90" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="95"/>
+    </filter>
+    <filter id="blur40" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="42"/>
+    </filter>
+    <linearGradient id="vignette" x1="0" y1="0" x2="0" y2="1000" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#050911" stop-opacity="0.05"/>
+      <stop offset="0.65" stop-color="#050911" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#04070E" stop-opacity="0.62"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1600" height="1000" fill="url(#base)"/>
+  <g filter="url(#blur90)">
+    <ellipse cx="300" cy="190" rx="520" ry="390" fill="url(#mint)"/>
+    <ellipse cx="1370" cy="830" rx="560" ry="440" fill="url(#iris)"/>
+    <ellipse cx="1110" cy="110" rx="380" ry="280" fill="url(#sky)"/>
+    <ellipse cx="760" cy="990" rx="480" ry="240" fill="url(#warm)"/>
+  </g>
+  <g filter="url(#blur40)" opacity="0.55">
+    <ellipse cx="180" cy="780" rx="260" ry="180" fill="#2DD4BF" fill-opacity="0.10"/>
+    <ellipse cx="1480" cy="220" rx="240" ry="190" fill="#A78BFA" fill-opacity="0.12"/>
+  </g>
+  <rect width="1600" height="1000" fill="url(#vignette)"/>
+</svg>

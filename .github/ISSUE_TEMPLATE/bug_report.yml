@@ -1,0 +1,86 @@
+name: Bug
+description: Reportar un comportamiento incorrecto o un fallo
+title: "bug: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por reportar. **No incluyas contraseñas, tokens, rutas personales sensibles ni capturas con secretos reales.** Usa datos sintéticos.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Resumen
+      description: Qué falla y dónde (crate, pantalla o herramienta MCP).
+      placeholder: "Ej.: Al crear una bóveda con... la app..."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducir
+      description: Lista numerada y determinista.
+      placeholder: |
+        1. Ejecutar `cargo xtask dev`
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Resultado esperado
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Resultado actual
+      description: Incluye mensajes de error o logs **sin secretos**.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versión / commit
+      placeholder: "0.1.0 @ abc1234"
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Entorno
+      options:
+        - Windows 11 (MSVC)
+        - Windows 10 (MSVC)
+        - macOS
+        - Linux
+        - Otro (indicar en notas)
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Perfil de build
+      options:
+        - dev (`cargo xtask dev` / `cargo xtask build`)
+        - release (`cargo xtask release`)
+        - tests (`cargo xtask test`)
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Contexto adicional
+      description: Capturas sin secretos, hipótesis, frecuencia del fallo.
+    validations:
+      required: false
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Comprobaciones
+      options:
+        - label: He eliminado secretos, rutas personales sensibles y datos de bóvedas reales de este reporte.
+          required: true
+        - label: He ejecutado `cargo xtask ci` o el subconjunto relevante y adjunto el resultado.
+          required: false

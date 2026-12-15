@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Seguridad / vulnerabilidades
+    url: https://github.com/eSagraAI/AgentVault/security/advisories/new
+    about: No publiques vulnerabilidades con detalles explotables en un issue público. Usa el reporte privado.

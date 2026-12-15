@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">AgentVault banner</title>
+  <desc id="desc">Calm dark aurora background with the AgentVault mark, name, tagline and capability pills.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0B1322"/>
+      <stop offset="0.55" stop-color="#0A111E"/>
+      <stop offset="1" stop-color="#0E1730"/>
+    </linearGradient>
+    <radialGradient id="mint" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(150 60) rotate(35) scale(600 420)">
+      <stop stop-color="#5EEAD4" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#5EEAD4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="iris" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1110 590) rotate(-140) scale(680 480)">
+      <stop stop-color="#818CF8" stop-opacity="0.36"/>
+      <stop offset="1" stop-color="#818CF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="warm" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(980 40) rotate(160) scale(360 260)">
+      <stop stop-color="#FDBA74" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#FDBA74" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="aurora" x1="150" y1="120" x2="330" y2="300" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7DF3E4"/>
+      <stop offset="0.5" stop-color="#7DD3FC"/>
+      <stop offset="1" stop-color="#A78BFA"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="120" y1="0" x2="1080" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7DF3E4" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#7DF3E4" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#A78BFA" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="pillBorder" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#FFFFFF" stop-opacity="0.20"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.05"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="630" rx="36" fill="url(#bg)"/>
+  <rect width="1200" height="630" rx="36" fill="url(#mint)"/>
+  <rect width="1200" height="630" rx="36" fill="url(#iris)"/>
+  <rect width="1200" height="630" rx="36" fill="url(#warm)"/>
+  <rect x="1" y="1" width="1198" height="628" rx="35" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1.5"/>
+
+  <!-- faint vault rings -->
+  <circle cx="960" cy="300" r="230" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="1.5"/>
+  <circle cx="960" cy="300" r="170" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1.5"/>
+  <circle cx="960" cy="300" r="105" stroke="url(#beam)" stroke-opacity="0.35" stroke-width="1.5"/>
+
+  <!-- mark -->
+  <g transform="translate(96 78) scale(0.72)">
+    <rect x="8" y="8" width="240" height="240" rx="62" fill="#0D182B"/>
+    <rect x="9" y="9" width="238" height="238" rx="61" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
+    <radialGradient id="markGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(60 40) rotate(40) scale(190)">
+      <stop stop-color="#5EEAD4" stop-opacity="0.40"/>
+      <stop offset="1" stop-color="#5EEAD4" stop-opacity="0"/>
+    </radialGradient>
+    <rect x="10" y="10" width="236" height="236" rx="60" fill="url(#markGlow)"/>
+    <path d="M128 33L201 62.5V123C201 166 172.5 198.5 128 222C83.5 198.5 55 166 55 123V62.5L128 33Z" fill="#7C9CFF" fill-opacity="0.09" stroke="url(#aurora)" stroke-width="7" stroke-linejoin="round"/>
+    <circle cx="128" cy="124" r="38" stroke="url(#aurora)" stroke-width="7"/>
+    <path d="M128 97C131.8 112 140 120.2 155 124C140 127.8 131.8 136 128 151C124.2 136 116 127.8 101 124C116 120.2 124.2 112 128 97Z" fill="#F0FFFC"/>
+    <circle cx="184" cy="74" r="5.5" fill="#7DF3E4"/>
+  </g>
+
+  <!-- copy -->
+  <text x="314" y="204" fill="#F3F8FE" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="96" font-weight="700" letter-spacing="-2.5">AgentVault</text>
+  <text x="320" y="276" fill="#C7D6E8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="30" font-weight="500">Tu bóveda. Para ti y para tus agentes.</text>
+
+  <rect x="320" y="323" width="600" height="1" fill="url(#beam)" opacity="0.5"/>
+
+  <!-- feature pills -->
+  <g font-family="Segoe UI, Inter, Arial, sans-serif" font-size="19" font-weight="600">
+    <rect x="320" y="364" width="214" height="54" rx="27" fill="#FFFFFF" fill-opacity="0.045" stroke="url(#pillBorder)"/>
+    <circle cx="350" cy="391" r="5" fill="#7DF3E4"/>
+    <text x="368" y="397" fill="#D8E4F4">Zero-knowledge</text>
+
+    <rect x="548" y="364" width="190" height="54" rx="27" fill="#FFFFFF" fill-opacity="0.045" stroke="url(#pillBorder)"/>
+    <circle cx="578" cy="391" r="5" fill="#7DD3FC"/>
+    <text x="596" y="397" fill="#D8E4F4">Local-first</text>
+
+    <rect x="752" y="364" width="232" height="54" rx="27" fill="#FFFFFF" fill-opacity="0.045" stroke="url(#pillBorder)"/>
+    <circle cx="782" cy="391" r="5" fill="#A78BFA"/>
+    <text x="800" y="397" fill="#D8E4F4">Agent-ready MCP</text>
+
+    <rect x="320" y="434" width="252" height="54" rx="27" fill="#FFFFFF" fill-opacity="0.045" stroke="url(#pillBorder)"/>
+    <circle cx="350" cy="461" r="5" fill="#FDBA74"/>
+    <text x="368" y="467" fill="#D8E4F4">GPUI · Rust nativo</text>
+  </g>
+
+  <text x="96" y="566" fill="#7387A0" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="18" font-weight="600" letter-spacing="3.2">AGENTVAULT  ·  PRIVATE BY DEFAULT</text>
+</svg>

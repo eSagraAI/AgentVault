@@ -1,0 +1,904 @@
+use std::{
+    collections::HashSet,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::{
+    crypto::{
+        KdfParams, NONCE_LEN, SALT_LEN, VAULT_FORMAT, VAULT_FORMAT_VERSION, decrypt_payload,
+        derive_key, encrypt_payload, random_bytes,
+    },
+    error::VaultError,
+    model::{
+        Item, ItemData, ItemDraft, ItemKind, ItemSummary, SecretString, VAULT_SCHEMA_VERSION, Vault,
+    },
+};
+
+const KDF_ALGORITHM: &str = "argon2id";
+const MIN_MASTER_PASSWORD_CHARS: usize = 8;
+
+/// Aggregate counts used by the dashboard and health views.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct VaultStats {
+    /// Total number of items.
+    pub total_items: usize,
+    /// Number of pinned items.
+    pub favorites: usize,
+    /// Number of logins.
+    pub logins: usize,
+    /// Number of API keys.
+    pub api_keys: usize,
+    /// Number of secure notes.
+    pub secure_notes: usize,
+    /// Number of payment cards.
+    pub credit_cards: usize,
+    /// Number of identity records.
+    pub identities: usize,
+    /// Number of SSH keys.
+    pub ssh_keys: usize,
+}
+
+impl VaultStats {
+    /// Computes stats from a vault.
+    pub fn from_vault(vault: &Vault) -> Self {
+        let mut stats = Self {
+            total_items: vault.items.len(),
+            favorites: 0,
+            logins: 0,
+            api_keys: 0,
+            secure_notes: 0,
+            credit_cards: 0,
+            identities: 0,
+            ssh_keys: 0,
+        };
+        for item in &vault.items {
+            if item.favorite {
+                stats.favorites += 1;
+            }
+            match item.kind() {
+                ItemKind::Login => stats.logins += 1,
+                ItemKind::ApiKey => stats.api_keys += 1,
+                ItemKind::SecureNote => stats.secure_notes += 1,
+                ItemKind::CreditCard => stats.credit_cards += 1,
+                ItemKind::Identity => stats.identities += 1,
+                ItemKind::SshKey => stats.ssh_keys += 1,
+            }
+        }
+        stats
+    }
+
+    /// Number of items in the given category.
+    pub fn count_for(&self, kind: ItemKind) -> usize {
+        match kind {
+            ItemKind::Login => self.logins,
+            ItemKind::ApiKey => self.api_keys,
+            ItemKind::SecureNote => self.secure_notes,
+            ItemKind::CreditCard => self.credit_cards,
+            ItemKind::Identity => self.identities,
+            ItemKind::SshKey => self.ssh_keys,
+        }
+    }
+}
+
+/// JSON envelope stored on disk. Only metadata and ciphertext live here.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct VaultFile {
+    format: String,
+    version: u32,
+    vault_id: Uuid,
+    kdf: KdfHeader,
+    nonce: String,
+    ciphertext: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct KdfHeader {
+    algorithm: String,
+    salt: String,
+    m_cost_kib: u32,
+    t_cost: u32,
+    p_cost: u32,
+}
+
+impl KdfHeader {
+    fn new(params: KdfParams, salt: &[u8; SALT_LEN]) -> Self {
+        Self {
+            algorithm: KDF_ALGORITHM.to_string(),
+            salt: STANDARD.encode(salt),
+            m_cost_kib: params.m_cost_kib,
+            t_cost: params.t_cost,
+            p_cost: params.p_cost,
+        }
+    }
+
+    fn parse(&self) -> Result<(KdfParams, [u8; SALT_LEN]), VaultError> {
+        if self.algorithm != KDF_ALGORITHM {
+            return Err(VaultError::InvalidFormat(format!(
+                "unsupported KDF algorithm '{}'",
+                self.algorithm
+            )));
+        }
+        let salt_bytes = STANDARD
+            .decode(&self.salt)
+            .map_err(|_| VaultError::InvalidFormat("KDF salt is not valid base64".to_string()))?;
+        let salt_len = salt_bytes.len();
+        let salt: [u8; SALT_LEN] = salt_bytes.try_into().map_err(|_| {
+            VaultError::InvalidFormat(format!("KDF salt must be {SALT_LEN} bytes, got {salt_len}"))
+        })?;
+        let params = KdfParams {
+            m_cost_kib: self.m_cost_kib,
+            t_cost: self.t_cost,
+            p_cost: self.p_cost,
+        };
+        params.validate()?;
+        Ok((params, salt))
+    }
+}
+
+#[derive(Debug, Clone)]
+struct VaultHeader {
+    vault_id: Uuid,
+    kdf: KdfParams,
+    salt: [u8; SALT_LEN],
+}
+
+fn associated_data(format: &str, version: u32, vault_id: Uuid, kdf: &KdfHeader) -> Vec<u8> {
+    format!(
+        "{format}|{version}|{vault_id}|{}|{}|{}|{}|{}",
+        kdf.algorithm, kdf.salt, kdf.m_cost_kib, kdf.t_cost, kdf.p_cost
+    )
+    .into_bytes()
+}
+
+/// An unlocked vault session. Dropping it zeroizes the derived key.
+///
+/// The session keeps the decrypted vault in memory so the UI and local bridge
+/// can query it without re-running Argon2. Persist changes with [`Self::save`].
+pub struct VaultSession {
+    path: PathBuf,
+    vault: Vault,
+    header: VaultHeader,
+    key: Zeroizing<[u8; crate::crypto::KEY_LEN]>,
+    dirty: bool,
+}
+
+impl Drop for VaultSession {
+    fn drop(&mut self) {
+        // `key` is a Zeroizing buffer and `Vault`'s secret fields implement
+        // Drop-based zeroization. Nothing else to do here, but keeping an
+        // explicit Drop makes lock semantics obvious in reviews.
+        self.dirty = false;
+    }
+}
+
+impl VaultSession {
+    /// Creates a new encrypted vault at `path` with production KDF parameters.
+    pub fn create(path: impl AsRef<Path>, name: &str, password: &str) -> Result<Self, VaultError> {
+        Self::create_with_kdf(path, name, password, KdfParams::default())
+    }
+
+    pub(crate) fn create_with_kdf(
+        path: impl AsRef<Path>,
+        name: &str,
+        password: &str,
+        kdf: KdfParams,
+    ) -> Result<Self, VaultError> {
+        let path = path.as_ref().to_path_buf();
+        if path.exists() {
+            return Err(VaultError::AlreadyExists(path));
+        }
+        if password.chars().count() < MIN_MASTER_PASSWORD_CHARS {
+            return Err(VaultError::InvalidInput(format!(
+                "master password must contain at least {MIN_MASTER_PASSWORD_CHARS} characters"
+            )));
+        }
+        kdf.validate()?;
+
+        let salt = random_bytes::<SALT_LEN>()?;
+        let key = Zeroizing::new(derive_key(password, &salt, &kdf)?);
+        let vault = Vault::new(name);
+        let header = VaultHeader {
+            vault_id: vault.id,
+            kdf,
+            salt,
+        };
+
+        let mut session = Self {
+            path,
+            vault,
+            header,
+            key,
+            dirty: true,
+        };
+        session.save()?;
+        Ok(session)
+    }
+
+    /// Opens and decrypts an existing vault.
+    pub fn open(path: impl AsRef<Path>, password: &str) -> Result<Self, VaultError> {
+        let path = path.as_ref().to_path_buf();
+        let bytes = fs::read(&path).map_err(|err| {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                VaultError::NotFound(path.clone())
+            } else {
+                VaultError::Io(err)
+            }
+        })?;
+
+        let file: VaultFile = serde_json::from_slice(&bytes).map_err(|err| {
+            VaultError::InvalidFormat(format!("envelope is not valid JSON: {err}"))
+        })?;
+
+        if file.format != VAULT_FORMAT {
+            return Err(VaultError::InvalidFormat(format!(
+                "unexpected vault format '{}'",
+                file.format
+            )));
+        }
+        if file.version != VAULT_FORMAT_VERSION {
+            return Err(VaultError::UnsupportedVersion(file.version));
+        }
+
+        let (params, salt) = file.kdf.parse()?;
+        let key = Zeroizing::new(derive_key(password, &salt, &params)?);
+
+        let nonce_bytes = STANDARD
+            .decode(&file.nonce)
+            .map_err(|_| VaultError::InvalidFormat("nonce is not valid base64".to_string()))?;
+        let nonce: [u8; NONCE_LEN] = nonce_bytes
+            .try_into()
+            .map_err(|_| VaultError::InvalidFormat(format!("nonce must be {NONCE_LEN} bytes")))?;
+        let ciphertext = STANDARD
+            .decode(&file.ciphertext)
+            .map_err(|_| VaultError::InvalidFormat("ciphertext is not valid base64".to_string()))?;
+
+        let aad = associated_data(&file.format, file.version, file.vault_id, &file.kdf);
+        let plaintext = decrypt_payload(&nonce, &ciphertext, &key, &aad)?;
+        let vault: Vault = serde_json::from_slice(&plaintext)
+            .map_err(|err| VaultError::InvalidFormat(format!("payload is not valid: {err}")))?;
+
+        if vault.schema_version != VAULT_SCHEMA_VERSION {
+            return Err(VaultError::UnsupportedVersion(vault.schema_version));
+        }
+        if vault.id != file.vault_id {
+            return Err(VaultError::InvalidFormat(
+                "vault id does not match the envelope header".to_string(),
+            ));
+        }
+
+        Ok(Self {
+            path,
+            vault,
+            header: VaultHeader {
+                vault_id: file.vault_id,
+                kdf: params,
+                salt,
+            },
+            key,
+            dirty: false,
+        })
+    }
+
+    /// Path of the encrypted vault file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Read-only access to the decrypted vault.
+    pub fn vault(&self) -> &Vault {
+        &self.vault
+    }
+
+    /// Vault display name.
+    pub fn name(&self) -> &str {
+        &self.vault.name
+    }
+
+    /// Number of items.
+    pub fn len(&self) -> usize {
+        self.vault.items.len()
+    }
+
+    /// True when the vault has no items.
+    pub fn is_empty(&self) -> bool {
+        self.vault.items.is_empty()
+    }
+
+    /// Category counts and totals.
+    pub fn stats(&self) -> VaultStats {
+        VaultStats::from_vault(&self.vault)
+    }
+
+    /// Finds an item by id.
+    pub fn item(&self, id: Uuid) -> Option<&Item> {
+        self.vault.items.iter().find(|item| item.id == id)
+    }
+
+    /// Lists non-secret summaries sorted by favorites and title.
+    pub fn list_summaries(&self) -> Vec<ItemSummary> {
+        self.search("")
+    }
+
+    /// Searches non-secret item metadata. Every whitespace-separated token must match.
+    pub fn search(&self, query: &str) -> Vec<ItemSummary> {
+        let tokens: Vec<String> = query
+            .split_whitespace()
+            .map(|token| token.to_lowercase())
+            .collect();
+
+        let mut matches: Vec<&Item> = self
+            .vault
+            .items
+            .iter()
+            .filter(|item| {
+                if tokens.is_empty() {
+                    return true;
+                }
+                let haystack = item.searchable_text();
+                tokens.iter().all(|token| haystack.contains(token))
+            })
+            .collect();
+
+        matches.sort_by(|a, b| {
+            b.favorite
+                .cmp(&a.favorite)
+                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+
+        matches.into_iter().map(Item::to_summary).collect()
+    }
+
+    /// Adds an item and marks the session dirty.
+    pub fn add_item(&mut self, draft: ItemDraft) -> Result<Uuid, VaultError> {
+        let draft = normalize_draft(draft)?;
+        let now = Utc::now();
+        let item = Item {
+            id: Uuid::new_v4(),
+            title: draft.title,
+            favorite: draft.favorite,
+            tags: draft.tags,
+            notes: draft.notes,
+            data: draft.data,
+            created_at: now,
+            updated_at: now,
+        };
+        let id = item.id;
+        self.vault.items.push(item);
+        self.touch();
+        Ok(id)
+    }
+
+    /// Replaces the editable fields of an existing item.
+    pub fn update_item(&mut self, id: Uuid, draft: ItemDraft) -> Result<(), VaultError> {
+        let draft = normalize_draft(draft)?;
+        let item = self
+            .vault
+            .items
+            .iter_mut()
+            .find(|item| item.id == id)
+            .ok_or(VaultError::ItemNotFound(id))?;
+        item.title = draft.title;
+        item.favorite = draft.favorite;
+        item.tags = draft.tags;
+        item.notes = draft.notes;
+        item.data = draft.data;
+        item.updated_at = Utc::now();
+        self.touch();
+        Ok(())
+    }
+
+    /// Removes an item and returns it.
+    pub fn delete_item(&mut self, id: Uuid) -> Result<Item, VaultError> {
+        let index = self
+            .vault
+            .items
+            .iter()
+            .position(|item| item.id == id)
+            .ok_or(VaultError::ItemNotFound(id))?;
+        let removed = self.vault.items.remove(index);
+        self.touch();
+        Ok(removed)
+    }
+
+    /// Encrypts and atomically writes the vault if it has unsaved changes.
+    pub fn save(&mut self) -> Result<(), VaultError> {
+        if !self.dirty {
+            return Ok(());
+        }
+        self.vault.updated_at = Utc::now();
+        let plaintext = serde_json::to_vec(&self.vault)?;
+        let kdf_header = KdfHeader::new(self.header.kdf, &self.header.salt);
+        let aad = associated_data(
+            VAULT_FORMAT,
+            VAULT_FORMAT_VERSION,
+            self.header.vault_id,
+            &kdf_header,
+        );
+        let (nonce, ciphertext) = encrypt_payload(&plaintext, &self.key, &aad)?;
+        let file = VaultFile {
+            format: VAULT_FORMAT.to_string(),
+            version: VAULT_FORMAT_VERSION,
+            vault_id: self.header.vault_id,
+            kdf: kdf_header,
+            nonce: STANDARD.encode(nonce),
+            ciphertext: STANDARD.encode(ciphertext),
+        };
+        let mut serialized = serde_json::to_vec_pretty(&file)?;
+        serialized.push(b'\n');
+        write_atomic(&self.path, &serialized)?;
+        self.dirty = false;
+        Ok(())
+    }
+
+    /// Returns whether the session has unsaved changes.
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    fn touch(&mut self) {
+        self.vault.updated_at = Utc::now();
+        self.dirty = true;
+    }
+}
+
+struct NormalizedDraft {
+    title: String,
+    favorite: bool,
+    tags: Vec<String>,
+    notes: Option<SecretString>,
+    data: ItemData,
+}
+
+fn normalize_draft(draft: ItemDraft) -> Result<NormalizedDraft, VaultError> {
+    let title = draft.title.trim().to_string();
+    if title.is_empty() {
+        return Err(VaultError::InvalidInput(
+            "item title cannot be empty".to_string(),
+        ));
+    }
+    if title.chars().count() > 200 {
+        return Err(VaultError::InvalidInput(
+            "item title cannot exceed 200 characters".to_string(),
+        ));
+    }
+
+    let mut seen = HashSet::new();
+    let mut tags = Vec::new();
+    for tag in draft.tags {
+        let tag = tag.trim().to_string();
+        if tag.is_empty() {
+            continue;
+        }
+        if tag.chars().count() > 40 {
+            return Err(VaultError::InvalidInput(
+                "tags cannot exceed 40 characters".to_string(),
+            ));
+        }
+        if seen.insert(tag.to_lowercase()) {
+            tags.push(tag);
+        }
+        if tags.len() > 32 {
+            return Err(VaultError::InvalidInput(
+                "an item cannot have more than 32 tags".to_string(),
+            ));
+        }
+    }
+
+    let notes = draft
+        .notes
+        .filter(|notes| !notes.trim().is_empty())
+        .map(SecretString::new);
+
+    Ok(NormalizedDraft {
+        title,
+        favorite: draft.favorite,
+        tags,
+        notes,
+        data: draft.data,
+    })
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| VaultError::InvalidInput("vault path has no file name".to_string()))?;
+    let temp_path = parent.join(format!(".{file_name}.{}.tmp", Uuid::new_v4()));
+
+    let write_result = (|| -> std::io::Result<()> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temp_path)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+
+    if let Err(err) = write_result {
+        let _ = fs::remove_file(&temp_path);
+        return Err(VaultError::Io(err));
+    }
+
+    if let Err(err) = fs::rename(&temp_path, path) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(VaultError::Io(err));
+    }
+
+    #[cfg(unix)]
+    {
+        if let Ok(dir) = fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{ApiKeyData, LoginData};
+    use tempfile::tempdir;
+
+    const PASSWORD: &str = "correct horse battery staple";
+
+    fn fast_kdf() -> KdfParams {
+        KdfParams {
+            m_cost_kib: 64,
+            t_cost: 1,
+            p_cost: 1,
+        }
+    }
+
+    fn login_draft(title: &str, username: &str, password: &str) -> ItemDraft {
+        ItemDraft::new(
+            title,
+            ItemData::Login(LoginData::new(
+                username.to_string(),
+                SecretString::new(password),
+                vec!["https://github.com".to_string()],
+            )),
+        )
+    }
+
+    #[test]
+    fn create_and_open_roundtrip() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("vault.avault");
+
+        let session = VaultSession::create_with_kdf(&path, "Personal", PASSWORD, fast_kdf())
+            .expect("create vault");
+        let vault_id = session.vault().id;
+        assert!(path.exists());
+        assert_eq!(session.name(), "Personal");
+        assert_eq!(session.len(), 0);
+        drop(session);
+
+        assert!(matches!(
+            VaultSession::open(&path, "wrong password"),
+            Err(VaultError::InvalidPassword)
+        ));
+
+        let reopened = VaultSession::open(&path, PASSWORD).expect("open vault");
+        assert_eq!(reopened.vault().id, vault_id);
+        assert_eq!(reopened.name(), "Personal");
+        assert!(!reopened.is_dirty());
+    }
+
+    #[test]
+    fn create_validates_password_and_existing_file() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("vault.avault");
+
+        assert!(matches!(
+            VaultSession::create_with_kdf(&path, "Personal", "short", fast_kdf()),
+            Err(VaultError::InvalidInput(_))
+        ));
+        assert!(!path.exists());
+
+        let _session = VaultSession::create_with_kdf(&path, "Personal", PASSWORD, fast_kdf())
+            .expect("create vault");
+        assert!(matches!(
+            VaultSession::create_with_kdf(&path, "Other", PASSWORD, fast_kdf()),
+            Err(VaultError::AlreadyExists(_))
+        ));
+    }
+
+    #[test]
+    fn file_never_contains_plaintext_metadata_or_secrets() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("vault.avault");
+
+        let mut session =
+            VaultSession::create_with_kdf(&path, "Personal", PASSWORD, fast_kdf()).unwrap();
+        let unique_title = "GitHub Enterprise Production";
+        let unique_username = "octocat@example.test";
+        let unique_password = "s3cr3t-ultra-unique-password";
+        let unique_url = "https://git.example.test/login";
+        let unique_note = "recovery-code-xyz-987";
+        let draft = ItemDraft {
+            title: unique_title.to_string(),
+            favorite: true,
+            tags: vec!["prod".to_string(), "work".to_string()],
+            notes: Some(unique_note.to_string()),
+            data: ItemData::Login(LoginData {
+                totp_secret: Some(SecretString::new("JBSWY3DPEHPK3PXP")),
+                ..LoginData::new(
+                    unique_username.to_string(),
+                    SecretString::new(unique_password),
+                    vec![unique_url.to_string()],
+                )
+            }),
+        };
+        session.add_item(draft).unwrap();
+        session.save().unwrap();
+
+        let raw = fs::read(&path).unwrap();
+        let text = String::from_utf8_lossy(&raw);
+        for forbidden in [
+            unique_title,
+            unique_username,
+            unique_password,
+            unique_url,
+            unique_note,
+            "JBSWY3DPEHPK3PXP",
+            "prod",
+        ] {
+            assert!(
+                !text.contains(forbidden),
+                "vault file leaked plaintext value: {forbidden}"
+            );
+        }
+        assert!(text.contains("\"format\": \"agentvault\""));
+        assert!(text.contains("\"algorithm\": \"argon2id\""));
+    }
+
+    #[test]
+    fn tampering_and_wrong_password_fail_without_details() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("vault.avault");
+        let session =
+            VaultSession::create_with_kdf(&path, "Personal", PASSWORD, fast_kdf()).unwrap();
+        drop(session);
+
+        // Ciphertext tampering.
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let encoded = file["ciphertext"].as_str().unwrap().to_string();
+        let mut decoded = STANDARD.decode(encoded).unwrap();
+        decoded[0] ^= 0x01;
+        file["ciphertext"] = serde_json::Value::String(STANDARD.encode(decoded));
+        fs::write(&path, serde_json::to_vec_pretty(&file).unwrap()).unwrap();
+        assert!(matches!(
+            VaultSession::open(&path, PASSWORD),
+            Err(VaultError::InvalidPassword)
+        ));
+
+        // KDF header tampering (valid range, wrong key derivation).
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        file["kdf"]["m_cost_kib"] = serde_json::Value::from(128);
+        fs::write(&path, serde_json::to_vec_pretty(&file).unwrap()).unwrap();
+        assert!(matches!(
+            VaultSession::open(&path, PASSWORD),
+            Err(VaultError::InvalidPassword)
+        ));
+
+        // Format and version validation happen before decryption.
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        file["version"] = serde_json::Value::from(99);
+        fs::write(&path, serde_json::to_vec_pretty(&file).unwrap()).unwrap();
+        assert!(matches!(
+            VaultSession::open(&path, PASSWORD),
+            Err(VaultError::UnsupportedVersion(99))
+        ));
+
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        file["format"] = serde_json::Value::String("other".to_string());
+        fs::write(&path, serde_json::to_vec_pretty(&file).unwrap()).unwrap();
+        assert!(matches!(
+            VaultSession::open(&path, PASSWORD),
+            Err(VaultError::InvalidFormat(_))
+        ));
+    }
+
+    #[test]
+    fn crud_search_and_persistence() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("vault.avault");
+
+        let mut session =
+            VaultSession::create_with_kdf(&path, "Personal", PASSWORD, fast_kdf()).unwrap();
+        let mut login = login_draft("GitHub", "octocat", "hunter2-very-strong");
+        login.favorite = true;
+        login.tags = vec!["Work".to_string(), "work".to_string(), " dev ".to_string()];
+        let login_id = session.add_item(login).unwrap();
+
+        let api_key_id = session
+            .add_item(ItemDraft::new(
+                "OpenAI API",
+                ItemData::ApiKey(ApiKeyData {
+                    provider: "OpenAI".to_string(),
+                    key: SecretString::new("sk-test-123"),
+                    scopes: vec!["chat".to_string()],
+                    expires_at: None,
+                }),
+            ))
+            .unwrap();
+
+        let note_id = session
+            .add_item(ItemDraft::new(
+                "Recovery codes",
+                ItemData::SecureNote(crate::model::SecureNoteData {
+                    body: SecretString::new("code-1\ncode-2"),
+                }),
+            ))
+            .unwrap();
+
+        assert_eq!(session.len(), 3);
+        let stats = session.stats();
+        assert_eq!(stats.total_items, 3);
+        assert_eq!(stats.favorites, 1);
+        assert_eq!(stats.logins, 1);
+        assert_eq!(stats.api_keys, 1);
+        assert_eq!(stats.secure_notes, 1);
+        assert_eq!(stats.count_for(ItemKind::Login), 1);
+
+        let summaries = session.list_summaries();
+        assert_eq!(summaries.len(), 3);
+        assert_eq!(summaries[0].title, "GitHub", "favorites sort first");
+        assert_eq!(summaries[0].subtitle.as_deref(), Some("octocat"));
+
+        assert_eq!(session.search("github").len(), 1);
+        assert_eq!(session.search("octocat").len(), 1);
+        assert_eq!(session.search("openai chat").len(), 1);
+        assert_eq!(session.search("work").len(), 1);
+        assert_eq!(session.search("missing").len(), 0);
+
+        let item = session.item(login_id).unwrap();
+        let ItemData::Login(login_data) = &item.data else {
+            panic!("expected login");
+        };
+        assert_eq!(login_data.password.expose(), "hunter2-very-strong");
+        assert_eq!(item.tags, vec!["Work", "dev"]);
+        assert_eq!(item.notes, None);
+
+        // Update.
+        let mut updated = login_draft("GitHub Personal", "octocat", "rotated-password");
+        updated.favorite = true;
+        updated.tags = vec!["personal".to_string()];
+        session.update_item(login_id, updated).unwrap();
+        assert_eq!(session.item(login_id).unwrap().title, "GitHub Personal");
+
+        // Delete.
+        let removed = session.delete_item(note_id).unwrap();
+        assert_eq!(removed.title, "Recovery codes");
+        assert_eq!(session.len(), 2);
+        assert!(matches!(
+            session.delete_item(note_id),
+            Err(VaultError::ItemNotFound(_))
+        ));
+        assert!(matches!(
+            session.update_item(note_id, login_draft("x", "y", "z")),
+            Err(VaultError::ItemNotFound(_))
+        ));
+
+        session.save().unwrap();
+        assert!(!session.is_dirty());
+        drop(session);
+
+        let mut reopened = VaultSession::open(&path, PASSWORD).unwrap();
+        assert_eq!(reopened.len(), 2);
+        assert!(reopened.item(login_id).is_some());
+        assert!(reopened.item(api_key_id).is_some());
+        assert!(reopened.item(note_id).is_none());
+        assert_eq!(
+            reopened.search("rotated").len(),
+            0,
+            "secrets are not searchable"
+        );
+        assert_eq!(reopened.search("github personal").len(), 1);
+        reopened
+            .add_item(login_draft("Example", "user", "password-1234"))
+            .unwrap();
+        reopened.save().unwrap();
+        drop(reopened);
+
+        // Atomic save replaces the existing file and leaves no temp files behind.
+        let entries: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec!["vault.avault".to_string()]);
+
+        let final_session = VaultSession::open(&path, PASSWORD).unwrap();
+        assert_eq!(final_session.len(), 3);
+    }
+
+    #[test]
+    fn validation_rejects_empty_titles_and_normalizes_tags() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("vault.avault");
+        let mut session =
+            VaultSession::create_with_kdf(&path, "Personal", PASSWORD, fast_kdf()).unwrap();
+
+        assert!(matches!(
+            session.add_item(ItemDraft::new(
+                "   ",
+                ItemData::SecureNote(crate::model::SecureNoteData {
+                    body: SecretString::new("x"),
+                })
+            )),
+            Err(VaultError::InvalidInput(_))
+        ));
+
+        let mut draft = ItemDraft::new(
+            "  Trimmed title  ",
+            ItemData::SecureNote(crate::model::SecureNoteData {
+                body: SecretString::new("body"),
+            }),
+        );
+        draft.tags = vec![
+            " alpha ".to_string(),
+            "ALPHA".to_string(),
+            "".to_string(),
+            "beta".to_string(),
+        ];
+        draft.notes = Some("   ".to_string());
+        let id = session.add_item(draft).unwrap();
+        let item = session.item(id).unwrap();
+        assert_eq!(item.title, "Trimmed title");
+        assert_eq!(item.tags, vec!["alpha", "beta"]);
+        assert_eq!(item.notes, None);
+    }
+
+    #[test]
+    fn open_missing_vault_reports_not_found() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("missing.avault");
+        assert!(matches!(
+            VaultSession::open(&path, PASSWORD),
+            Err(VaultError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn secret_string_debug_redacts_content() {
+        let secret = SecretString::new("super-secret");
+        assert_eq!(format!("{secret:?}"), "SecretString([REDACTED])");
+        assert!(!format!("{secret:?}").contains("super-secret"));
+        assert_eq!(secret.expose(), "super-secret");
+    }
+
+    #[test]
+    fn production_kdf_default_is_strict() {
+        let params = KdfParams::default();
+        assert!(params.m_cost_kib >= 65_536);
+        assert!(params.t_cost >= 3);
+        assert!(params.p_cost >= 4);
+        assert!(params.validate().is_ok());
+    }
+}

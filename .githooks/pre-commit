@@ -1,0 +1,15 @@
+#!/usr/bin/env sh
+# Local pre-commit: format check + workspace type check.
+set -eu
+cd "$(dirname "$0")/.."
+
+if command -v cargo >/dev/null 2>&1; then
+    exec cargo xtask precommit
+elif [ -x "$HOME/.cargo/bin/cargo.exe" ]; then
+    exec "$HOME/.cargo/bin/cargo.exe" xtask precommit
+elif [ -x "$HOME/.cargo/bin/cargo" ]; then
+    exec "$HOME/.cargo/bin/cargo" xtask precommit
+fi
+
+echo "agentvault pre-commit: cargo not found; add ~/.cargo/bin to PATH" >&2
+exit 1

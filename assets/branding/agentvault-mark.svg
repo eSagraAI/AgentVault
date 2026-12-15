@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">AgentVault mark</title>
+  <desc id="desc">A luminous vault dial and four-point spark inside a vivid aurora shield.</desc>
+  <defs>
+    <linearGradient id="tile" x1="16" y1="12" x2="240" y2="244" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1B3657"/>
+      <stop offset="0.5" stop-color="#101B35"/>
+      <stop offset="1" stop-color="#1D254D"/>
+    </linearGradient>
+    <radialGradient id="glowA" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(46 28) rotate(38) scale(196)">
+      <stop stop-color="#7DF3E4" stop-opacity="0.62"/>
+      <stop offset="1" stop-color="#7DF3E4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(222 230) rotate(-142) scale(206)">
+      <stop stop-color="#9AA8FF" stop-opacity="0.72"/>
+      <stop offset="1" stop-color="#9AA8FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowC" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(212 34) rotate(154) scale(128)">
+      <stop stop-color="#7DD3FC" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#7DD3FC" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="aurora" x1="58" y1="38" x2="204" y2="222" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9BFBEF"/>
+      <stop offset="0.48" stop-color="#8FD8FF"/>
+      <stop offset="1" stop-color="#B8A2FF"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="128" y1="40" x2="128" y2="224" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D4FFF8" stop-opacity="0.26"/>
+      <stop offset="0.48" stop-color="#8FB4FF" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#0A1220" stop-opacity="0.34"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="104" y1="98" x2="152" y2="152" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#D8FFFA"/>
+      <stop offset="1" stop-color="#AEC8FF"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="44" y1="22" x2="216" y2="238" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity="0.32"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.18"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="8" y="8" width="240" height="240" rx="62" fill="url(#tile)"/>
+  <rect x="10" y="10" width="236" height="236" rx="60" fill="url(#glowA)"/>
+  <rect x="10" y="10" width="236" height="236" rx="60" fill="url(#glowB)"/>
+  <rect x="10" y="10" width="236" height="236" rx="60" fill="url(#glowC)"/>
+  <rect x="9" y="9" width="238" height="238" rx="61" stroke="url(#edge)" stroke-width="1.6"/>
+
+  <path d="M128 32L203 62V123C203 167 173.5 199.5 128 223C82.5 199.5 53 167 53 123V62L128 32Z" fill="url(#shield)" stroke="url(#aurora)" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M128 46L192 70.5V122C192 158.5 167 187 128 207.5C89 187 64 158.5 64 122V70.5L128 46Z" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1.5" stroke-linejoin="round"/>
+
+  <path d="M128 72V85M128 163V176M77 124H90M166 124H179" stroke="url(#aurora)" stroke-width="5" stroke-linecap="round" opacity="0.82"/>
+  <circle cx="128" cy="124" r="38" stroke="url(#aurora)" stroke-width="7.5"/>
+  <circle cx="128" cy="124" r="38" stroke="#0A1220" stroke-opacity="0.38" stroke-width="7.5" stroke-dasharray="3 19.4" stroke-linecap="round"/>
+
+  <circle cx="128" cy="124" r="26" fill="#7DF3E4" fill-opacity="0.12"/>
+  <path d="M128 93C132.2 109.5 141.5 118.8 158 124C141.5 129.2 132.2 138.5 128 155C123.8 138.5 114.5 129.2 98 124C114.5 118.8 123.8 109.5 128 93Z" fill="url(#spark)"/>
+  <circle cx="128" cy="124" r="4.8" fill="#FFFFFF"/>
+
+  <circle cx="186" cy="72" r="10" stroke="#8FF8EB" stroke-opacity="0.40" stroke-width="2"/>
+  <circle cx="186" cy="72" r="5.2" fill="#9BFBEF"/>
+</svg>

@@ -1,0 +1,34 @@
+# Build output
+/target/
+**/target/
+
+# Local vault data and secrets (never commit)
+*.avault
+*.avault.tmp
+*.avault.bak
+.agentvault/
+.env
+.env.*
+!.env.example
+
+# Agent scratch and local harness state
+/99_Scratch/
+/.omp/
+/.codex/
+/.claude/
+/.cursor/
+/.worktrees/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs and coverage
+*.log
+lcov.info
+coverage/

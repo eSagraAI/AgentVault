@@ -1,0 +1,74 @@
+name: Propuesta / funcionalidad
+description: Proponer una mejora o nueva capacidad
+title: "feat: "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Antes de proponer, revisa `PLAN.md` (fases y backlog) y `docs/SECURITY.md`. Las propuestas que afecten a cripto, almacenamiento o acceso de agentes requieren apartado de seguridad.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema o necesidad
+      description: Qué fricción existe hoy y para quién.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Propuesta
+      description: Comportamiento concreto y experiencia de usuario esperada.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Área afectada
+      placeholder: "av-core / av-ipc / av-mcp / av-app / docs / tooling"
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas
+    validations:
+      required: false
+  - type: textarea
+    id: security
+    attributes:
+      label: Impacto de seguridad y privacidad
+      description: ¿Maneja secretos? ¿Cambia el modelo de permisos de agentes? ¿Añade red/telemetría? Si no aplica, indícalo.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Criterio de aceptación
+      description: Cómo sabremos que está terminado (comportamiento observable y tests).
+    validations:
+      required: true
+  - type: dropdown
+    id: phase
+    attributes:
+      label: Fase del plan
+      options:
+        - Fase 1 — Núcleo de bóveda
+        - Fase 2 — Aplicación GPUI
+        - Fase 3 — Puente local y Agent Access
+        - Fase 4 — Migración e interoperabilidad
+        - Fase 5 — CLI y automatización
+        - Fase 6 — Endurecimiento y release
+        - Fase 7 — Extensiones futuras
+        - No lo sé / nueva fase
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Comprobaciones
+      options:
+        - label: No incluyo secretos ni datos personales en esta propuesta.
+          required: true
+        - label: Respeto los principios local-first, zero-knowledge y Agent-First con consentimiento.
+          required: true

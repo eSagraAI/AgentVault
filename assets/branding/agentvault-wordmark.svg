@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 200" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">AgentVault wordmark</title>
+  <desc id="desc">AgentVault logo mark with the AgentVault name and Local-first · Agent-ready tagline.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="820" y2="200" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0D182A"/>
+      <stop offset="1" stop-color="#0A1220"/>
+    </linearGradient>
+    <linearGradient id="border" x1="20" y1="10" x2="800" y2="190" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7DF3E4" stop-opacity="0.30"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#A78BFA" stop-opacity="0.30"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(40 10) rotate(34) scale(300 210)">
+      <stop stop-color="#5EEAD4" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#5EEAD4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent" x1="232" y1="130" x2="520" y2="130" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7DF3E4"/>
+      <stop offset="0.55" stop-color="#7DD3FC"/>
+      <stop offset="1" stop-color="#A78BFA"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="2" y="2" width="816" height="196" rx="48" fill="url(#bg)"/>
+  <rect x="2" y="2" width="816" height="196" rx="48" fill="url(#glow)"/>
+  <rect x="2.75" y="2.75" width="814.5" height="194.5" rx="47.25" stroke="url(#border)" stroke-width="1.5"/>
+
+  <g transform="translate(34 26) scale(0.58)">
+    <rect x="8" y="8" width="240" height="240" rx="62" fill="#0B1526"/>
+    <rect x="9" y="9" width="238" height="238" rx="61" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="2"/>
+    <path d="M128 33L201 62.5V123C201 166 172.5 198.5 128 222C83.5 198.5 55 166 55 123V62.5L128 33Z" fill="#7C9CFF" fill-opacity="0.08" stroke="url(#accent)" stroke-width="8" stroke-linejoin="round"/>
+    <circle cx="128" cy="124" r="38" stroke="url(#accent)" stroke-width="8"/>
+    <path d="M128 97C131.8 112 140 120.2 155 124C140 127.8 131.8 136 128 151C124.2 136 116 127.8 101 124C116 120.2 124.2 112 128 97Z" fill="#E9FFFB"/>
+    <circle cx="184" cy="74" r="5" fill="#7DF3E4"/>
+  </g>
+
+  <text x="226" y="106" fill="#F2F7FD" font-family="Segoe UI, Inter, SF Pro Display, Arial, sans-serif" font-size="68" font-weight="700" letter-spacing="-1.8">AgentVault</text>
+  <text x="230" y="148" fill="#8AA4C2" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="18" font-weight="600" letter-spacing="4.2">LOCAL-FIRST  ·  AGENT-READY</text>
+</svg>
