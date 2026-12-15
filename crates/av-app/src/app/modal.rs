@@ -1,12 +1,12 @@
 use std::time::Duration;
 
-use av_core::{PasswordOptions, generate_password};
+use av_core::{ItemKind, PasswordOptions, generate_password};
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Context, CursorStyle, MouseButton, div,
+    Animation, AnimationExt as _, AnyElement, Context, CursorStyle, MouseButton, SharedString, div,
     ease_out_quint, prelude::*, px, rgb,
 };
 
-use super::{AppView, Field, components};
+use super::{AppView, Field, ModalPurpose, components};
 use crate::theme;
 
 impl AppView {
@@ -14,125 +14,154 @@ impl AppView {
         let Some(modal) = self.modal.as_ref() else {
             return div().into_any_element();
         };
-
-        let password_display = if modal.password.is_empty() {
-            "Genera o escribe una contraseña".to_string()
-        } else if modal.show_password {
-            modal.password.clone()
-        } else {
-            "•".repeat(modal.password.chars().count())
-        };
-        let password_is_placeholder = modal.password.is_empty();
+        let stack_fields = self.viewport_width < 960.0 || self.short_layout();
+        let card_width = if stack_fields { 480.0 } else { 600.0 };
+        let card_gap = if self.short_layout() { 13.0 } else { 16.0 };
+        let card_pad = if self.short_layout() { 22.0 } else { 28.0 };
 
         let title_field = modal_field(
             "TÍTULO",
-            "modal-title",
+            SharedString::from("modal-title"),
             &modal.title,
             "Ej. GitHub, correo del trabajo…",
-            Field::AddTitle,
-            self.active_field == Some(Field::AddTitle),
+            Field::ModalTitle,
+            self.active_field == Some(Field::ModalTitle),
             false,
+            true,
             false,
-            None,
-            cx,
-        );
-        let username_field = modal_field(
-            "USUARIO O EMAIL",
-            "modal-username",
-            &modal.username,
-            "tu@ejemplo.com",
-            Field::AddUsername,
-            self.active_field == Some(Field::AddUsername),
             false,
             false,
             None,
             cx,
         );
 
-        let generate_button = div()
-            .id("modal-generate-password")
-            .flex()
-            .items_center()
-            .gap(px(5.0))
-            .px(px(9.0))
-            .py(px(5.0))
-            .rounded(px(9.0))
-            .bg(theme::alpha(theme::MINT, 0.11))
-            .border_1()
-            .border_color(theme::alpha(theme::MINT, 0.22))
-            .cursor_pointer()
-            .hover(|style| style.bg(theme::alpha(theme::MINT, 0.18)))
-            .active(|style| style.opacity(0.75))
-            .on_click(cx.listener(|this, _, _, cx| {
-                match generate_password(&PasswordOptions::default()) {
-                    Ok(generated) => {
-                        if let Some(modal) = this.modal.as_mut() {
-                            modal.set_password(generated.password);
-                            modal.show_password = true;
-                            modal.error = None;
-                        }
-                    }
-                    Err(err) => {
-                        if let Some(modal) = this.modal.as_mut() {
-                            modal.error = Some(format!("No se pudo generar la contraseña: {err}"));
-                        }
-                    }
-                }
-                cx.notify();
-            }))
-            .child(components::icon("icons/spark.svg", 13.0, rgb(theme::MINT)))
-            .child(
+        let kind_selector = if modal.purpose == ModalPurpose::Create {
+            let chips = ItemKind::all().iter().map(|kind| {
+                let kind = *kind;
+                let active = modal.kind == kind;
+                let accent = theme::kind_color(kind);
                 div()
-                    .text_size(px(11.5))
-                    .font_weight(theme::WEIGHT_SEMIBOLD)
-                    .text_color(rgb(theme::MINT))
-                    .child("Generar"),
+                    .id(SharedString::from(format!("modal-kind-{}", kind.as_str())))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .px(px(9.0))
+                    .py(px(6.0))
+                    .rounded(px(10.0))
+                    .bg(if active {
+                        theme::alpha(accent, 0.14)
+                    } else {
+                        theme::alpha(0xFFFFFF, 0.035)
+                    })
+                    .border_1()
+                    .border_color(if active {
+                        theme::alpha(accent, 0.34)
+                    } else {
+                        theme::alpha(0xFFFFFF, 0.07)
+                    })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.07)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(modal) = this.modal.as_mut() {
+                            modal.set_kind(kind);
+                        }
+                        this.active_field = Some(Field::ModalTitle);
+                        cx.notify();
+                    }))
+                    .child(components::icon(
+                        theme::kind_icon(kind),
+                        13.0,
+                        if active {
+                            rgb(accent)
+                        } else {
+                            rgb(theme::MUTED)
+                        },
+                    ))
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .font_weight(if active {
+                                theme::WEIGHT_SEMIBOLD
+                            } else {
+                                theme::WEIGHT_MEDIUM
+                            })
+                            .text_color(if active {
+                                rgb(theme::TEXT)
+                            } else {
+                                rgb(theme::TEXT_SOFT)
+                            })
+                            .child(theme::category_label(kind)),
+                    )
+                    .into_any_element()
+            });
+            Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(components::field_label("TIPO"))
+                    .child(div().flex().flex_wrap().gap(px(6.0)).children(chips)),
             )
-            .into_any_element();
+        } else {
+            None
+        };
 
-        let mut password_suffix = div()
-            .flex()
-            .items_center()
-            .gap(px(6.0))
-            .child(generate_button);
-        if !modal.password.is_empty() {
-            password_suffix = password_suffix.child(components::icon_button(
-                "modal-toggle-password",
-                if modal.show_password {
-                    "icons/eye-off.svg"
-                } else {
-                    "icons/eye.svg"
-                },
-                16.0,
-                rgb(theme::MUTED),
-                cx.listener(|this, _, _, cx| {
-                    if let Some(modal) = this.modal.as_mut() {
-                        modal.show_password = !modal.show_password;
-                    }
-                    cx.notify();
-                }),
-            ));
-        }
+        let fields: Vec<AnyElement> = modal
+            .fields
+            .iter()
+            .enumerate()
+            .map(|(index, field)| {
+                let active = self.active_field == Some(Field::ModalInput(index));
+                let mut suffix = div().flex().items_center().gap(px(6.0));
+                if field.key == "password" {
+                    suffix = suffix.child(generate_button(index, cx));
+                }
+                if field.secret {
+                    suffix = suffix.child(components::icon_button(
+                        SharedString::from(format!("modal-eye-{index}")),
+                        if modal.show_secrets {
+                            "icons/eye-off.svg"
+                        } else {
+                            "icons/eye.svg"
+                        },
+                        16.0,
+                        rgb(theme::MUTED),
+                        cx.listener(|this, _, _, cx| {
+                            if let Some(modal) = this.modal.as_mut() {
+                                modal.show_secrets = !modal.show_secrets;
+                            }
+                            cx.notify();
+                        }),
+                    ));
+                }
+                modal_field(
+                    field.label,
+                    SharedString::from(format!("modal-field-{index}")),
+                    &field.value,
+                    field.placeholder,
+                    Field::ModalInput(index),
+                    active,
+                    field.value.is_empty(),
+                    true,
+                    field.secret,
+                    modal.show_secrets,
+                    field.multiline,
+                    Some(suffix.into_any_element()),
+                    cx,
+                )
+            })
+            .collect();
 
-        let password_field = modal_field(
-            "CONTRASEÑA",
-            "modal-password",
-            &password_display,
-            "Genera o escribe una contraseña",
-            Field::AddPassword,
-            self.active_field == Some(Field::AddPassword),
-            password_is_placeholder,
+        let tags_field = modal_field(
+            "ETIQUETAS (OPCIONAL, SEPARADAS POR COMAS)",
+            SharedString::from("modal-tags"),
+            &modal.tags,
+            "trabajo, personal",
+            Field::ModalTags,
+            self.active_field == Some(Field::ModalTags),
             false,
-            Some(password_suffix.into_any_element()),
-            cx,
-        );
-        let url_field = modal_field(
-            "URL (OPCIONAL)",
-            "modal-url",
-            &modal.url,
-            "https://…",
-            Field::AddUrl,
-            self.active_field == Some(Field::AddUrl),
+            true,
+            false,
             false,
             false,
             None,
@@ -140,13 +169,16 @@ impl AppView {
         );
         let notes_field = modal_field(
             "NOTAS (OPCIONAL)",
-            "modal-notes",
+            SharedString::from("modal-notes"),
             &modal.notes,
-            "Notas opcionales…",
-            Field::AddNotes,
-            self.active_field == Some(Field::AddNotes),
+            "Notas cifradas opcionales…",
+            Field::ModalNotes,
+            self.active_field == Some(Field::ModalNotes),
+            false,
+            true,
             false,
             false,
+            true,
             None,
             cx,
         );
@@ -177,30 +209,38 @@ impl AppView {
                 )
         });
 
-        let stack_fields = self.viewport_width < 960.0;
-        let compact_modal = stack_fields || self.short_layout();
-        let card_width = if stack_fields { 470.0 } else { 530.0 };
-        let save_width = if stack_fields { 168.0 } else { 188.0 };
-        let card_gap = if compact_modal { 13.0 } else { 17.0 };
-        let card_pad = if compact_modal { 22.0 } else { 28.0 };
-
-        let url_notes = if stack_fields {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(14.0))
-                .child(url_field)
-                .child(notes_field)
-        } else {
-            div()
-                .flex()
-                .gap(px(14.0))
-                .child(div().flex_1().child(url_field))
-                .child(div().flex_1().child(notes_field))
+        let header_title = match modal.purpose {
+            ModalPurpose::Create => "Nuevo elemento",
+            ModalPurpose::Edit(_) => "Editar elemento",
+        };
+        let header_subtitle = match modal.purpose {
+            ModalPurpose::Create => "Se cifrará en tu bóveda al guardar.",
+            ModalPurpose::Edit(_) => "Los cambios se cifrarán al guardar.",
+        };
+        let save_label = match modal.purpose {
+            ModalPurpose::Create => "Guardar",
+            ModalPurpose::Edit(_) => "Guardar cambios",
         };
 
+        let body_max = (self.viewport_height - 330.0).max(220.0);
+        let scroll_body = div()
+            .id("modal-form-scroll")
+            .flex()
+            .flex_col()
+            .gap(px(card_gap))
+            .max_h(px(body_max))
+            .overflow_y_scroll()
+            .pr(px(4.0))
+            .child(title_field)
+            .when(kind_selector.is_some(), |element| {
+                element.children(kind_selector)
+            })
+            .children(fields)
+            .child(tags_field)
+            .child(notes_field);
+
         let card = div()
-            .id("add-login-modal")
+            .id("item-modal")
             .flex()
             .flex_col()
             .gap(px(card_gap))
@@ -223,7 +263,7 @@ impl AppView {
                             .flex()
                             .items_center()
                             .gap(px(13.0))
-                            .child(components::kind_tile(av_core::ItemKind::Login, 44.0))
+                            .child(components::kind_tile(modal.kind, 44.0))
                             .child(
                                 div()
                                     .flex()
@@ -234,13 +274,13 @@ impl AppView {
                                             .text_size(px(21.0))
                                             .font_weight(theme::WEIGHT_SEMIBOLD)
                                             .text_color(rgb(theme::TEXT))
-                                            .child("Nuevo acceso"),
+                                            .child(header_title),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(12.5))
                                             .text_color(rgb(theme::MUTED))
-                                            .child("Se cifrará en tu bóveda."),
+                                            .child(header_subtitle),
                                     ),
                             ),
                     )
@@ -252,10 +292,7 @@ impl AppView {
                         cx.listener(|this, _, _, cx| this.close_modal(cx)),
                     )),
             )
-            .child(title_field)
-            .child(username_field)
-            .child(password_field)
-            .child(url_notes)
+            .child(scroll_body)
             .when(error_box.is_some(), |element| element.children(error_box))
             .child(components::divider())
             .child(
@@ -285,10 +322,14 @@ impl AppView {
                                 "Cancelar",
                                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
                             ))
-                            .child(div().w(px(save_width)).child(components::primary_button(
+                            .child(div().w(px(184.0)).child(components::primary_button(
                                 "modal-save",
-                                "Guardar acceso",
-                                Some("icons/plus.svg"),
+                                save_label,
+                                Some(if modal.purpose == ModalPurpose::Create {
+                                    "icons/plus.svg"
+                                } else {
+                                    "icons/check.svg"
+                                }),
                                 !modal.title.trim().is_empty(),
                                 false,
                                 cx.listener(|this, _, _, cx| this.submit_modal(cx)),
@@ -317,75 +358,248 @@ impl AppView {
             .child(card)
             .into_any_element()
     }
+
+    pub(super) fn render_delete_confirm(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some((_, title)) = self.confirm_delete.as_ref() else {
+            return div().into_any_element();
+        };
+        let card = div()
+            .id("delete-confirm-modal")
+            .flex()
+            .flex_col()
+            .gap(px(18.0))
+            .w(px(430.0))
+            .p(px(26.0))
+            .rounded(px(22.0))
+            .bg(theme::card_gradient())
+            .border_1()
+            .border_color(theme::alpha(theme::DANGER, 0.24))
+            .shadow(theme::shadow_modal())
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(42.0))
+                            .rounded(px(13.0))
+                            .bg(theme::alpha(theme::DANGER, 0.12))
+                            .border_1()
+                            .border_color(theme::alpha(theme::DANGER, 0.24))
+                            .child(components::icon(
+                                "icons/trash.svg",
+                                19.0,
+                                rgb(theme::DANGER),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(19.0))
+                            .font_weight(theme::WEIGHT_SEMIBOLD)
+                            .text_color(rgb(theme::TEXT))
+                            .child("Eliminar elemento"),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .line_height(px(20.0))
+                    .text_color(rgb(theme::TEXT_SOFT))
+                    .child(format!(
+                        "Se eliminará «{title}» de la bóveda de forma permanente. Esta acción no se puede deshacer."
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(10.0))
+                    .child(components::ghost_button(
+                        "delete-cancel",
+                        "Cancelar",
+                        cx.listener(|this, _, _, cx| this.cancel_delete(cx)),
+                    ))
+                    .child(
+                        div()
+                            .id("delete-confirm")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .h(px(46.0))
+                            .px(px(18.0))
+                            .rounded(px(12.0))
+                            .bg(theme::alpha(theme::DANGER, 0.90))
+                            .text_size(px(14.0))
+                            .font_weight(theme::WEIGHT_SEMIBOLD)
+                            .text_color(rgb(theme::TEXT))
+                            .cursor_pointer()
+                            .hover(|style| style.opacity(0.92))
+                            .active(|style| style.opacity(0.82))
+                            .on_click(cx.listener(|this, _, _, cx| this.confirm_delete(cx)))
+                            .child("Eliminar"),
+                    ),
+            )
+            .with_animation(
+                "delete-modal-enter",
+                Animation::new(Duration::from_millis(200)).with_easing(ease_out_quint()),
+                |element, delta| element.opacity(delta).mt(px(8.0 * (1.0 - delta))),
+            );
+
+        div()
+            .id("delete-backdrop")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .px(px(16.0))
+            .bg(theme::alpha(0x040811, 0.74))
+            .on_click(cx.listener(|this, _, _, cx| this.cancel_delete(cx)))
+            .child(card)
+            .into_any_element()
+    }
+}
+
+fn generate_button(index: usize, cx: &mut Context<AppView>) -> AnyElement {
+    div()
+        .id("modal-generate-password")
+        .flex()
+        .items_center()
+        .gap(px(5.0))
+        .px(px(9.0))
+        .py(px(5.0))
+        .rounded(px(9.0))
+        .bg(theme::alpha(theme::MINT, 0.11))
+        .border_1()
+        .border_color(theme::alpha(theme::MINT, 0.22))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme::alpha(theme::MINT, 0.18)))
+        .active(|style| style.opacity(0.75))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            match generate_password(&PasswordOptions::default()) {
+                Ok(generated) => {
+                    if let Some(modal) = this.modal.as_mut()
+                        && let Some(field) = modal.fields.get_mut(index)
+                    {
+                        field.value = generated.password;
+                        modal.show_secrets = true;
+                        modal.error = None;
+                    }
+                }
+                Err(err) => {
+                    if let Some(modal) = this.modal.as_mut() {
+                        modal.error = Some(format!("No se pudo generar la contraseña: {err}"));
+                    }
+                }
+            }
+            cx.notify();
+        }))
+        .child(components::icon("icons/spark.svg", 13.0, rgb(theme::MINT)))
+        .child(
+            div()
+                .text_size(px(11.5))
+                .font_weight(theme::WEIGHT_SEMIBOLD)
+                .text_color(rgb(theme::MINT))
+                .child("Generar"),
+        )
+        .into_any_element()
 }
 
 #[allow(clippy::too_many_arguments)]
 fn modal_field(
     label: &'static str,
-    id: &'static str,
+    id: impl Into<SharedString>,
     value: &str,
     placeholder: &'static str,
     field: Field,
     active: bool,
     placeholder_mode: bool,
-    error: bool,
+    enabled: bool,
+    secret: bool,
+    show_secret: bool,
+    multiline: bool,
     suffix: Option<AnyElement>,
     cx: &mut Context<AppView>,
 ) -> AnyElement {
-    let display: AnyElement = if placeholder_mode || value.is_empty() {
-        div()
+    let display_text = if placeholder_mode || value.is_empty() {
+        None
+    } else if secret && !show_secret {
+        Some("•".repeat(value.chars().count()))
+    } else {
+        Some(value.to_string())
+    };
+    let display: AnyElement = match display_text {
+        None => div()
             .text_size(px(14.0))
             .text_color(rgb(theme::FAINT))
             .whitespace_nowrap()
             .child(placeholder)
-            .into_any_element()
-    } else {
-        div()
-            .text_size(px(14.5))
-            .text_color(rgb(theme::TEXT))
-            .whitespace_nowrap()
-            .child(value.to_string())
-            .into_any_element()
+            .into_any_element(),
+        Some(text) => div()
+            .text_size(px(14.0))
+            .line_height(px(20.0))
+            .text_color(if enabled {
+                rgb(theme::TEXT)
+            } else {
+                rgb(theme::FAINT)
+            })
+            .when(multiline, |element| element.whitespace_normal())
+            .when(!multiline, |element| element.whitespace_nowrap())
+            .child(text)
+            .into_any_element(),
     };
+
+    let shell = components::input_shell(active, false)
+        .id(gpui::ElementId::Name(id.into()))
+        .cursor(CursorStyle::IBeam)
+        .when(multiline, |element| {
+            element.h(px(96.0)).items_start().py(px(10.0))
+        })
+        .when(enabled, |element| {
+            element.on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    this.activate_field(field, window, cx);
+                }),
+            )
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(2.0))
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .child(display)
+                .when(
+                    active && !value.is_empty() && !placeholder_mode,
+                    |element| {
+                        element.child(
+                            div()
+                                .w(px(1.5))
+                                .h(px(18.0))
+                                .rounded_full()
+                                .bg(rgb(theme::MINT)),
+                        )
+                    },
+                ),
+        )
+        .when(suffix.is_some(), |element| element.children(suffix));
 
     div()
         .flex()
         .flex_col()
         .gap(px(8.0))
         .child(components::field_label(label))
-        .child(
-            components::input_shell(active, error)
-                .id(id)
-                .cursor(CursorStyle::IBeam)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        this.activate_field(field, window, cx);
-                    }),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(2.0))
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .overflow_hidden()
-                        .child(display)
-                        .when(
-                            active && !value.is_empty() && !placeholder_mode,
-                            |element| {
-                                element.child(
-                                    div()
-                                        .w(px(1.5))
-                                        .h(px(18.0))
-                                        .rounded_full()
-                                        .bg(rgb(theme::MINT)),
-                                )
-                            },
-                        ),
-                )
-                .children(suffix),
-        )
+        .child(shell)
         .into_any_element()
 }

@@ -31,12 +31,13 @@
 
 - [ ] No maneja secretos nuevos ni cambia cripto/almacenamiento/IPC/MCP.
 - [ ] Si los toca: `docs/SECURITY.md` actualizado, tests negativos añadidos y sin secretos en logs/errores/Debug.
+- [ ] Si toca agentes/MCP/IPC: ningún agente recibe secretos (`get_item` redactado, `use_secret` sin valor).
 - [ ] Sin credenciales, `.avault`, `.env` ni datos personales en el diff.
 
 ## Documentación
 
-- [ ] `README.md` / `PLAN.md` / `CHANGELOG.md` actualizados si cambia el uso o estado.
-- [ ] ADR añadido en `docs/decisions/` si es una decisión de arquitectura.
+- [ ] `README.md` / `CHANGELOG.md` actualizados si cambia el uso o estado.
+- [ ] Decisión de arquitectura relevante explicada en la PR.
 
 ## Checklist de integración y limpieza
 

@@ -1,5 +1,7 @@
 # CONTRIBUTING.md — Guía de desarrollo y flujo de trabajo
 
+Proyecto open source bajo **licencia MIT**. Las contribuciones, issues y mejoras son bienvenidos; no se requieren firmas de código ni auditorías externas. Toda la validación es local.
+
 ## 1. Modelo de ramas
 
 ```text
@@ -51,8 +53,8 @@ Requisitos: Rust estable 1.90+, MSVC Build Tools + Windows SDK en Windows (GPUI 
 
 ```sh
 cargo xtask dev        # ejecuta AgentVault en perfil dev (iteración rápida)
-cargo xtask build      # compila av-app en perfil dev
-cargo xtask release    # build oficial (release: opt 3, LTO thin, stripped)
+cargo xtask build      # compila av-app, agentvault-mcp y av (dev)
+cargo xtask release    # build release: optimizado, LTO thin, stripped
 cargo xtask mcp        # servidor MCP stdio
 ```
 
@@ -96,12 +98,14 @@ Hooks locales (opt-in):
 - Nunca commitees archivos `*.avault`, `.env`, claves, tokens ni fixtures con secretos reales.
 - Usa `SecretString`/`Zeroizing` para secretos y evita `Debug`/logs con contenido sensible.
 - Los tests usan `tempfile` y secretos sintéticos.
-- Cualquier cambio de formato o permisos debe actualizar `docs/SECURITY.md`/`docs/MCP.md` y, si es una decisión de arquitectura, un ADR en `docs/decisions/`.
+- Cualquier cambio de formato o permisos debe actualizar `docs/SECURITY.md`/`docs/MCP.md` y documentar en el PR cualquier decisión de arquitectura relevante.
+- **Invariante Agent-First**: ningún agente puede recibir secretos almacenados. `get_item` redacta siempre y `use_secret` solo pide a la app copiar/insertar un campo; nunca añadas una tool o respuesta IPC que devuelva un valor secreto.
+- La auditoría local no guarda valores secretos; el portapapeles se limpia a los 20 s si sigue conteniendo el secreto.
 
 ## 6. Estilo de código y UI
 
 - `rustfmt.toml` y `clippy.toml` definen el estilo; `cargo xtask fmt` antes de commitear.
-- UI: seguir `docs/DESIGN.md` y los componentes/tokens de `crates/av-app/src/theme.rs` y `app/components.rs`.
+- UI: sigue los componentes/tokens existentes de `crates/av-app/src/theme.rs` y `app/components.rs`, manteniendo el tono visual "Aurora Calm" y el copy sobrio.
 - No dejes botones sin acción ni estados "próximamente" sin texto honesto.
 - Verifica visualmente la app cuando toques UI (ejecuta `cargo xtask dev` y observa la ventana).
 

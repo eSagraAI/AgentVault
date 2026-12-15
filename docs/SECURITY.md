@@ -1,6 +1,6 @@
 # Seguridad de AgentVault
 
-> **Aviso**: AgentVault `0.1.0` es una base técnica privada, **sin auditoría externa**. No la uses como única copia de credenciales críticas. Este documento define el modelo de amenazas y los invariantes que el código debe cumplir; se actualiza con cada cambio de formato, cripto o permisos.
+> **Estado**: AgentVault `0.1.0` es software abierto en desarrollo activo (MIT). No existe certificación ni auditoría externa; no lo uses como única copia de credenciales críticas. Este documento define el modelo de amenazas y los invariantes que el código debe cumplir; se actualiza con cada cambio de formato, cripto o permisos.
 
 ## 1. Modelo de amenazas
 
@@ -8,48 +8,52 @@
 
 | Amenaza | Mitigación |
 | --- | --- |
-| Robo del archivo `vault.avault` | Cifrado autenticado del payload completo con clave derivada de la master password (Argon2id). |
-| Fuerza bruta offline | Argon2id memory-hard (64 MiB, 3 pasadas, 4 hilos por defecto), sal única de 16 bytes; parámetros guardados y validados en cabecera. |
-| Manipulación del archivo | AEAD XChaCha20-Poly1305 con AAD que liga formato, versión, `vault_id` y parámetros KDF/sal; escritura atómica; sin distinguir contraseña incorrecta de manipulación. |
+| Robo del archivo `vault.avault` | Cifrado autenticado del payload con DEK aleatoria; la DEK viaja en disco envuelta con KEK derivada de la contraseña maestra mediante Argon2id. |
+| Fuerza bruta offline | Argon2id memory-hard (64 MiB, 3 pasadas, 4 hilos por defecto), sal única de 16 bytes por bóveda/recambio; parámetros guardados y validados en cabecera. |
+| Manipulación del archivo | XChaCha20-Poly1305 con AAD que liga formato, versión, `vault_id`, parámetros KDF/sal y la clave envuelta; escritura atómica; sin distinguir contraseña incorrecta de manipulación. |
 | Fuga por logs, `Debug` o errores | `SecretString` redacta `Debug`; errores no incluyen secretos; el servidor MCP no imprime nada por stdout salvo JSON-RPC. |
-| Fuga en memoria al bloquear | Clave en `Zeroizing<[u8; 32]>`; `SecretString` zeroiza en `Drop`; al bloquear se descarta la sesión y se limpia el formulario. |
-| Exfiltración vía agentes | Política por defecto solo metadatos; MCP sin master password; revelar secretos requiere aprobación humana explícita con TTL (Fase 3); auditoría de accesos (Fase 3). |
-| Fuga por portapapeles | Copia explícita; los secretos se borran a los 20 s si el portapapeles sigue conteniendo el valor; aviso visible. |
-| Exposición de metadatos secretos | `ItemSummary` y búsqueda usan solo campos no secretos; contraseñas/claves/notas/cuerpo de tarjeta no se indexan ni listan. |
+| Fuga en memoria al bloquear | DEK/KEK en `Zeroizing<[u8; 32]>`; `SecretString` zeroiza en `Drop`; al bloquear se descarta la sesión y se limpia el formulario. |
+| Exfiltración vía agentes | **Los agentes nunca reciben secretos**: `item_detail` redacta siempre los campos secretos y no existe ningún `AppResponse` que transporte un valor secreto. `use_secret` solo pide a la app copiar/insertar un campo tras aprobación humana y TTL; devuelve una confirmación sin valor. |
+| Fuga por portapapeles | Copia explícita (usuario o `use_secret` aprobado); los secretos se borran a los 20 s si el portapapeles sigue conteniendo el valor; aviso visible. |
+| Exposición de metadatos sensibles | `ItemSummary` y búsqueda usan solo campos no secretos; contraseñas/claves/notas/cuerpo de tarjeta no se indexan ni listan. |
 
 ### Fuera de alcance (limitaciones conocidas)
 
 - **Sistema operativo comprometido**: malware, keylogger, debugger, suspensión a disco, GPU/teclado malicioso, root/admin. No hay protección posible frente a un atacante con control del kernel o del usuario mientras la bóveda está desbloqueada.
 - **Coerción física**: no hay negación plausible ni borrado remoto.
 - **Fuga por hardware**: canal lateral, memoria congelada (cold boot) o ataques de canal lateral sobre Argon2/AEAD.
-- **Master password débil**: la política de UI exige una fuerza mínima, pero la seguridad real depende de la entropía elegida por el usuario.
-- **Pérdida de la master password**: no hay recuperación en `0.1.0`. El cifrado es zero-knowledge; perder la contraseña implica perder la bóveda.
-- **Sincronización/nube**: no existe en `0.1.0`; si se añade, tendrá su propio análisis.
-- **Confianza en dependencias y toolchain**: mitigada con dependencias mínimas, versiones fijadas y `Cargo.lock` versionado, pero no auditada formalmente.
+- **Contraseña maestra débil**: la UI exige una fuerza mínima, pero la seguridad real depende de la entropía elegida por el usuario.
+- **Pérdida de la contraseña maestra**: no hay recuperación. El cifrado es zero-knowledge; perder la contraseña implica perder la bóveda.
+- **Sincronización/nube**: no existe; si se añade, tendrá su propio análisis.
+- **Dependencias y toolchain**: mitigadas con dependencias mínimas, versiones fijadas y `Cargo.lock` versionado; sin auditoría formal.
 
 ## 2. Especificación criptográfica (`0.1.0`)
 
 ### 2.1 Derivación de clave
 
 - Algoritmo: **Argon2id** (`Algorithm::Argon2id`, `Version::V0x13`, crate `argon2 0.5`).
-- Sal: 16 bytes aleatorios del CSPRNG del SO (`OsRng`), única por bóveda.
+- Sal: 16 bytes aleatorios del CSPRNG del SO (`OsRng`), única por bóveda y rotada al cambiar la contraseña maestra.
 - Parámetros por defecto: `m_cost_kib = 65_536` (64 MiB), `t_cost = 3`, `p_cost = 4`, salida 32 bytes.
 - Validación al abrir: `m_cost_kib ∈ [8, 1_048_576]`, `t_cost ∈ [1, 32]`, `p_cost ∈ [1, 16]`, `m_cost_kib ≥ 8 × p_cost`, algoritmo `"argon2id"`.
 
-### 2.2 Cifrado autenticado
+### 2.2 Jerarquía de claves
 
-- Algoritmo: **XChaCha20-Poly1305** (`chacha20poly1305 0.10`), clave de 32 bytes, nonce aleatorio de 24 bytes por cada escritura.
-- AAD: bytes UTF-8 de
-  `"{format}|{version}|{vault_id}|{algorithm}|{salt_b64}|{m_cost_kib}|{t_cost}|{p_cost}"`.
-- Cualquier cambio en formato, versión, id, algoritmo, sal o costes KDF provoca fallo de autenticación (o error de formato/versión antes de descifrar).
-- Un fallo de descifrado se traduce siempre en `VaultError::InvalidPassword` ("contraseña incorrecta o bóveda alterada") para no dar oráculos.
+- **DEK** (Data Encryption Key): 32 bytes aleatorios del CSPRNG del SO; cifra el payload completo del `Vault`.
+- **KEK** (Key Encryption Key): 32 bytes derivados con Argon2id de la contraseña maestra + sal + parámetros KDF.
+- **Wrapped DEK**: `XChaCha20-Poly1305(DEK, KEK, nonce_aleatorio_24B, AAD_wrap)`.
+  `AAD_wrap = "{format}|{version}|{vault_id}|{algorithm}|{salt_b64}|{m_cost_kib}|{t_cost}|{p_cost}|wrap-key"`.
+- **Payload**: `XChaCha20-Poly1305(JSON(Vault), DEK, nonce_aleatorio_24B, AAD_payload)`.
+  `AAD_payload = AAD_kdf + "|keys:" + wrapped_nonce_b64 + ":" + wrapped_ciphertext_b64`.
+- Cambiar la contraseña maestra verifica la contraseña actual, rota sal, deriva nueva KEK y vuelve a envolver la misma DEK **sin re-cifrar el payload**. El payload se re-cifra al guardar por la rotación normal de nonce.
+- Cualquier cambio en formato, versión, id, algoritmo, sal, costes KDF o clave envuelta provoca fallo de autenticación (o error de formato/versión antes de descifrar).
+- Un fallo de descifrado se traduce siempre en `VaultError::InvalidPassword` para no dar oráculos.
 
-### 2.3 Formato en disco `.avault` (versión 1)
+### 2.3 Formato en disco `.avault` (versión 2)
 
 ```json
 {
   "format": "agentvault",
-  "version": 1,
+  "version": 2,
   "vault_id": "uuid-v4",
   "kdf": {
     "algorithm": "argon2id",
@@ -58,81 +62,91 @@
     "t_cost": 3,
     "p_cost": 4
   },
+  "wrapped_key": {
+    "nonce": "base64(24 bytes)",
+    "ciphertext": "base64(XChaCha20Poly1305(DEK, KEK))"
+  },
   "nonce": "base64(24 bytes)",
-  "ciphertext": "base64(XChaCha20Poly1305(JSON(Vault)))"
+  "ciphertext": "base64(XChaCha20Poly1305(JSON(Vault), DEK))"
 }
 ```
 
 - El `Vault` descifrado incluye `schema_version = 1`, `id` (debe coincidir con `vault_id`), nombre, items y timestamps.
+- **Compatibilidad**: los archivos v1 (clave derivada directamente de la contraseña) siguen abriéndose. Al cambiar la contraseña maestra de una bóveda v1 se actualiza a v2: la clave actual actúa como DEK y se envuelve con la nueva KEK.
 - `schema_version` distinto de 1 → `UnsupportedVersion`.
-- El archivo no contiene títulos, usuarios, URLs, notas ni secretos en claro (test explícito en `av-core`).
+- El archivo no contiene títulos, usuarios, URLs, notas ni secretos en claro (tests explícitos en `av-core`).
 
 ### 2.4 Escritura y bloqueo
 
 - `write_atomic`: crear directorio si falta; escribir en `.nombre.<uuid>.tmp` con `create_new`; en Unix `mode(0o600)`; `sync_all`; `rename` sobre el destino; limpiar temporal si falla; fsync del directorio en Unix.
-- `VaultSession::save` solo escribe si `dirty`; actualiza `updated_at`; rota nonce.
-- No existe todavía DEK envuelta: cambiar la contraseña maestra requiere re-cifrar todo (Fase 1). Hasta entonces no hay cambio de contraseña en UI.
+- `VaultSession::save` solo escribe si `dirty`; actualiza `updated_at`; rota nonce; reutiliza la DEK envuelta o escribe v1 si la sesión sigue en v1.
+- El bloqueo descarta `VaultSession` (zeroiza DEK y `SecretString`), limpia grants y deniega solicitudes pendientes.
 
 ## 3. Secretos en memoria
 
-- `SecretString`:
-  - `Debug` siempre `SecretString([REDACTED])`.
-  - `Drop` ejecuta `zeroize` sobre el buffer `String`.
-  - serde solo se usa dentro del payload cifrado; nunca se serializa a logs ni a IPC.
-- Clave derivada: `zeroize::Zeroizing<[u8; 32]>` en `VaultSession`.
-- Al bloquear: `session = None`, `password.zeroize()`, `confirm_password.zeroize()`, se descarta el modal (su `Drop` zeroiza la contraseña nueva).
-- Limitación honesta: el zeroizado en Rust es best-effort frente a copias del asignador, swap del SO o crash dumps; no hay `mlock`/paginación bloqueada todavía (Fase 6).
+- `SecretString`: `Debug` siempre `SecretString([REDACTED])`; `Drop` ejecuta `zeroize`; serde solo se usa dentro del payload cifrado; nunca se serializa a IPC.
+- DEK: `zeroize::Zeroizing<[u8; 32]>` en `VaultSession`. La KEK se mantiene solo durante derivación/descifrado.
+- Al bloquear: `session = None`, `password.zeroize()`, `confirm_password.zeroize()`, se descarta el modal (su `Drop` zeroiza campos secretos y notas).
+- Limitación honesta: el zeroizado en Rust es best-effort frente a copias del asignador, swap del SO o crash dumps; no hay `mlock`/paginación bloqueada todavía.
 
 ## 4. Seguridad de agentes (MCP local)
 
-### 4.1 Estado actual (`0.1.0`)
+### 4.1 Invariante vinculante
 
-- `av-mcp` **no abre la bóveda** ni recibe la master password.
-- `vault_status` solo comprueba si existe el archivo en la ruta resuelta (`AGENTVAULT_PATH` o ruta por defecto) y reporta `unlocked = false`, `bridge_available = false`.
-- `generate_password` usa el CSPRNG del SO localmente; no toca la bóveda.
-- No existen aún herramientas que lean o revelen secretos; por tanto no hay exfiltración por MCP en esta base.
+**Un agente nunca recibe el valor de un secreto almacenado** (contraseña, TOTP, API key, nota, tarjeta, SSH). No existe herramienta `reveal_*` ni ruta IPC que devuelva un secreto en un `AppResponse`. Las pruebas deben demostrar que las respuestas del puente no contienen valores secretos.
 
-### 4.2 Diseño objetivo (Fase 3, vinculante)
+### 4.2 Implementación
 
-- La app de escritorio es la **única** dueña de la sesión desbloqueada y abre un endpoint local por usuario (named pipe en Windows; Unix socket con permisos de usuario).
-- `av-mcp` es un puente sin clave: traduce MCP ↔ `AppRequest` de `av-ipc`.
-- Política por defecto: `vault_status` + `vault_search` (metadatos no secretos). `vault_reveal`, `totp_read`, `vault_write`, `clipboard_write` están denegados hasta aprobación explícita.
-- Aprobación en UI: muestra agente/cliente, herramienta, elemento y campo; concede un grant temporal (TTL por defecto 60 s, configurable) o deniega. Sin aprobación → error, sin filtrar si el elemento existe.
-- Los grants se invalidan al bloquear la bóveda, caducar o revocarlos manualmente.
-- Auditoría local: timestamp, cliente/agente, tool, id de elemento, scopes solicitados, resultado (permitido/denegado/expirado); **nunca** valores secretos.
-- `get_item` por defecto devuelve campos redactados/metadatos; el secreto solo viaja con grant de `vault_reveal` activo y se recomienda mostrarlo una sola vez.
-- El canal IPC no acepta conexiones de red; no hay TCP/HTTP.
+- La app de escritorio es la **única** dueña de la sesión desbloqueada y abre un endpoint local por usuario (named pipe en Windows; Unix socket en macOS/Linux).
+- `av-mcp` es un puente sin clave: traduce MCP ↔ `AppRequest` de `av-ipc` mediante `interprocess`; no hay TCP/HTTP.
+- Handshake `Hello` con versión de protocolo, nombre de cliente y PID; versión incorrecta → cierre.
+- Scopes: `vault_status`, `vault_search` (metadatos y agregados), `secret_use` (copia/inserción), `vault_write` (reservado). Política por defecto: solo `vault_status` + `vault_search`.
+- `get_item` devuelve `ItemDetail` con todos los campos secretos en `value: null` y `notes: null`.
+- `use_secret { id, field, reason? }` (decisión de diseño: los agentes nunca reciben secretos):
+  1. La app valida bóveda desbloqueada y campo usable (`totp` calcula el código actual; el seed `totp_secret` está prohibido).
+  2. Sin grant activo, encola una solicitud y muestra modal con agente, elemento, campo, motivo y TTL (60 s).
+  3. El usuario permite o deniega. Denegar o caducar falla cerrado.
+  4. Al permitir, la app copia el valor al portapapeles con borrado a los 20 s y responde `SecretUsed { id, field, action, clipboard_clear_seconds }`; el valor no se serializa.
+  5. Se crea un grant temporal por cliente + elemento + `secret_use`; se revoca al bloquear, caducar, revocar desde **Actividad de agentes** o desactivar el acceso de agentes.
+- Auditoría local en `vault.audit.jsonl`: timestamp, cliente, tool, item id, resultado (`pending`, `allowed`, `denied`, `expired`, `locked`, `error`); nunca valores secretos. El historial se muestra en la UI y se limita a 200 entradas en memoria.
+- El toggle global de **Actividad de agentes** desactiva todas las operaciones salvo estado/bloqueo/generación offline.
 
 ## 5. Portapapeles
 
-- `copy_value` copia el valor real aunque esté enmascarado (acción explícita del usuario).
-- Secretos: toast "Secreto copiado · se borrará en 20 s"; a los 20 s se lee el portapapeles y solo se limpia si sigue conteniendo exactamente el valor copiado (evita borrar algo que el usuario copió después).
+- `copy_value` copia el valor real aunque esté enmascarado (acción explícita del usuario o `use_secret` aprobado).
+- Secretos: toast "Secreto copiado · se borrará en 20 s"; a los 20 s se lee el portapapeles y solo se limpia si sigue conteniendo exactamente el valor copiado.
 - Limitación: si otra app leyó el portapapeles antes de la limpieza, no hay protección posible.
-- No se copia nada automáticamente sin acción del usuario.
+- No se copia nada automáticamente sin acción del usuario o aprobación de agente.
 
-## 6. Generador de contraseñas
+## 6. Generadores y TOTP
 
 - CSPRNG: `rand::rngs::OsRng` con muestreo por rechazo para índices uniformes (sin sesgo módulo).
-- Longitud 8–256; al menos una clase activa; si `require_each`, garantiza una de cada clase y baraja con Fisher–Yates.
-- Conjuntos: minúsculas, mayúsculas, dígitos, símbolos `!@#$%^&*()-_=+[]{};:,.?`.
-- `exclude_ambiguous` elimina `0 O o 1 l I |`.
-- Entropía estimada: `length * log2(|alfabeto|)`; es una estimación, no una prueba de fortaleza real.
+- Contraseñas: longitud 8–256; al menos una clase activa; `require_each` garantiza una de cada clase y baraja con Fisher–Yates; `exclude_ambiguous` elimina `0 O o 1 l I |`; entropía estimada `length * log2(|alfabeto|)`.
+- Passphrases: 3–12 palabras únicas de la wordlist BIP-39 inglesa embebida (2048 palabras, 11 bits/palabra); separador configurable (≤8 caracteres); número opcional de dos dígitos; sin repetición de palabras.
+- TOTP: RFC 6238 con HMAC-SHA1/256/512, 6–8 dígitos, periodo 1–300 s (por defecto 6/30/SHA1). Secretos base32 toleran mayúsculas/minúsculas, espacios, guiones y padding. Tests con vectores RFC 6238.
 
-## 7. Privacidad y red
+## 7. Import/export
 
-- Sin telemetría, sin analytics, sin comprobaciones de red, sin actualizaciones automáticas en `0.1.0`.
-- `av-core`, `av-ipc` y `av-mcp` no realizan peticiones de red (features de `rmcp` limitadas a `server`, `transport-io`, `macros`, `base64`).
-- `av-app` no usa HTTP.
+- Exportar JSON/CSV produce **texto plano con secretos**: la UI/CLI avisa explícitamente y la CLI exige `--force` para sobrescribir.
+- La bóveda `.avault` es en sí misma el backup cifrado; copiarla no expone secretos.
+- Las importaciones usan datos sintéticos en tests; no se incluyen fixtures con secretos reales.
+- Bitwarden JSON/CSV, 1Password CSV y CSV genérico validan cabeceras y omiten filas sin título.
 
-## 8. Divulgación de vulnerabilidades
+## 8. Privacidad y red
 
-Proyecto privado en fase alpha. Si detectas una vulnerabilidad, no abras un issue público con detalles explotables: repórtala en privado al mantenedor del repositorio con pasos de reproducción y alcance. No incluyas secretos reales en el reporte.
+- Sin telemetría, sin analytics, sin comprobaciones de red, sin actualizaciones automáticas.
+- `av-core`, `av-ipc`, `av-mcp`, `av-cli` y `av-app` no realizan peticiones de red; `rmcp` está limitado a `server`, `transport-io`, `macros`, `base64`.
+- El único canal interproceso es el endpoint local del usuario.
 
-## 9. Lista de verificación para PRs sensibles
+## 9. Divulgación de vulnerabilidades
 
-- [ ] ¿Algún secreto puede aparecer en `Debug`, `Display`, logs, errores o stdout MCP?
+Proyecto open source. Si detectas una vulnerabilidad, evita publicar detalles explotables en un issue público; usa el canal privado de seguridad del repositorio (Security Advisories) o contacta con el mantenedor con pasos de reproducción y alcance. No incluyas secretos reales en el reporte.
+
+## 10. Lista de verificación para PRs sensibles
+
+- [ ] ¿Algún secreto puede aparecer en `Debug`, `Display`, logs, errores, stdout MCP o respuestas IPC?
 - [ ] ¿Se usa `SecretString`/`Zeroizing` para todo dato sensible nuevo?
 - [ ] ¿Cambia el formato `.avault`, KDF, AEAD o AAD? → actualizar este documento, tests de manipulación y ADR.
-- [ ] ¿Nueva herramienta MCP? → scope mínimo, sin secretos en descripción/logs, aprobación si revela, test de denegación.
+- [ ] ¿Nueva herramienta MCP? → scope mínimo, sin secretos en descripción/logs; si usa secretos, solo vía aprobación y sin devolver el valor; test de denegación y de no fuga.
 - [ ] ¿Se preserva la escritura atómica y los permisos?
 - [ ] ¿Tests sin secretos reales ni red?

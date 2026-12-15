@@ -4,20 +4,20 @@
 //! `rmcp` SDK (dual-era: current `2026-07-28` and legacy initialization-based
 //! protocol revisions).
 //!
-//! This foundation build exposes offline-safe tools:
-//!
-//! - `vault_status`: checks vault presence and session availability.
-//! - `generate_password`: local CSPRNG generation, independent of vault state.
-//!
-//! Vault metadata search and secret reveal tools are added once the desktop
-//! session bridge (named pipe / Unix socket) lands; the desktop app remains the
-//! only owner of the unlocked key and reveal operations require explicit,
-//! time-limited user approval.
+//! Offline tools (`generate_password`, `generate_passphrase`) work without the
+//! desktop app. Vault tools act as a bridge over the local IPC endpoint owned
+//! by AgentVault Desktop; the MCP process never opens the vault or receives
+//! the master password. Agents never receive stored secret values:
+//! `use_secret` only asks the desktop app to copy or insert a secret after
+//! explicit time-limited user approval and returns a confirmation.
 
 use std::path::Path;
 
-use av_core::{PasswordOptions, generate_password, resolve_vault_path};
-use av_ipc::tools;
+use av_core::{
+    HealthReport, ItemSummary, PassphraseOptions, PasswordOptions, generate_passphrase,
+    generate_password, resolve_vault_path,
+};
+use av_ipc::{AppError, AppRequest, AppResponse, ItemDetail, transport::IpcClient};
 use rmcp::{
     ErrorData as McpError, Json, ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -80,6 +80,74 @@ impl GeneratePasswordArgs {
     }
 }
 
+/// Input for `generate_passphrase`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct GeneratePassphraseArgs {
+    /// Number of words (3-12). Defaults to 6.
+    #[serde(default)]
+    pub word_count: Option<u8>,
+    /// Word separator. Defaults to "-".
+    #[serde(default)]
+    pub separator: Option<String>,
+    /// Capitalize each word. Defaults to false.
+    #[serde(default)]
+    pub capitalize: Option<bool>,
+    /// Append a random two-digit number. Defaults to false.
+    #[serde(default)]
+    pub include_number: Option<bool>,
+}
+
+impl GeneratePassphraseArgs {
+    fn into_options(self) -> Result<PassphraseOptions, McpError> {
+        let defaults = PassphraseOptions::default();
+        let options = PassphraseOptions {
+            word_count: self
+                .word_count
+                .map(usize::from)
+                .unwrap_or(defaults.word_count),
+            separator: self.separator.unwrap_or(defaults.separator),
+            capitalize: self.capitalize.unwrap_or(defaults.capitalize),
+            include_number: self.include_number.unwrap_or(defaults.include_number),
+        };
+        options
+            .validate()
+            .map_err(|err| McpError::invalid_params(err.to_string(), None))?;
+        Ok(options)
+    }
+}
+
+/// Input for `search_items` and `list_items`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct SearchItemsArgs {
+    /// Search query over non-secret metadata. Empty lists everything.
+    #[serde(default)]
+    pub query: Option<String>,
+    /// Maximum results (1-50). Defaults to 20.
+    #[serde(default)]
+    pub limit: Option<u16>,
+}
+
+/// Input for `get_item`.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct GetItemArgs {
+    /// Item UUID.
+    pub id: String,
+}
+
+/// Input for `use_secret`. The agent never receives the secret value: the
+/// desktop app copies/inserts it after explicit user approval.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UseSecretArgs {
+    /// Item UUID.
+    pub id: String,
+    /// Field name: password, totp, key, body, number, cvv, private_key,
+    /// passphrase or notes.
+    pub field: String,
+    /// Optional short purpose shown to the user in the approval prompt.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
 /// Output of the `generate_password` tool.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct GeneratePasswordOutput {
@@ -93,6 +161,17 @@ pub struct GeneratePasswordOutput {
     pub character_classes: Vec<String>,
 }
 
+/// Output of the `generate_passphrase` tool.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct GeneratePassphraseOutput {
+    /// Generated passphrase. Treat as a secret.
+    pub passphrase: String,
+    /// Number of words.
+    pub word_count: usize,
+    /// Estimated entropy in bits.
+    pub entropy_bits: f64,
+}
+
 /// Output of the `vault_status` tool.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct VaultStatusOutput {
@@ -102,7 +181,7 @@ pub struct VaultStatusOutput {
     pub vault_path: String,
     /// True only when an unlocked desktop session is connected.
     pub unlocked: bool,
-    /// Whether the desktop session bridge is available in this build.
+    /// Whether the desktop session bridge is available.
     pub bridge_available: bool,
     /// Number of items when an unlocked session is connected.
     pub item_count: Option<usize>,
@@ -110,7 +189,158 @@ pub struct VaultStatusOutput {
     pub message: String,
 }
 
-/// Builds the status payload for a given vault path.
+/// Non-secret item summary exposed to agents.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ItemSummaryOutput {
+    /// Item UUID.
+    pub id: String,
+    /// Display title.
+    pub title: String,
+    /// Category.
+    pub kind: String,
+    /// Non-secret subtitle.
+    pub subtitle: Option<String>,
+    /// Favorite flag.
+    pub favorite: bool,
+    /// Tags.
+    pub tags: Vec<String>,
+    /// Last update (RFC 3339).
+    pub updated_at: String,
+}
+
+impl From<ItemSummary> for ItemSummaryOutput {
+    fn from(summary: ItemSummary) -> Self {
+        Self {
+            id: summary.id.to_string(),
+            title: summary.title,
+            kind: summary.kind.as_str().to_string(),
+            subtitle: summary.subtitle,
+            favorite: summary.favorite,
+            tags: summary.tags,
+            updated_at: summary.updated_at.to_rfc3339(),
+        }
+    }
+}
+
+/// Output of `search_items` / `list_items`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SearchItemsOutput {
+    /// Matching items, metadata only.
+    pub items: Vec<ItemSummaryOutput>,
+    /// Number of items returned.
+    pub count: usize,
+}
+
+/// One field in an item detail response.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ItemFieldOutput {
+    /// Stable field name.
+    pub name: String,
+    /// Human-readable label.
+    pub label: String,
+    /// Value, or null when redacted.
+    pub value: Option<String>,
+    /// Whether the field is secret.
+    pub secret: bool,
+}
+
+/// Output of `get_item`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct GetItemOutput {
+    /// Item UUID.
+    pub id: String,
+    /// Display title.
+    pub title: String,
+    /// Category.
+    pub kind: String,
+    /// Non-secret subtitle.
+    pub subtitle: Option<String>,
+    /// Favorite flag.
+    pub favorite: bool,
+    /// Tags.
+    pub tags: Vec<String>,
+    /// Notes are never included for agents.
+    pub notes: Option<String>,
+    /// Item fields; secret values are always null.
+    pub fields: Vec<ItemFieldOutput>,
+    /// Creation timestamp (RFC 3339).
+    pub created_at: String,
+    /// Last update timestamp (RFC 3339).
+    pub updated_at: String,
+}
+
+impl From<ItemDetail> for GetItemOutput {
+    fn from(detail: ItemDetail) -> Self {
+        Self {
+            id: detail.id.to_string(),
+            title: detail.title,
+            kind: detail.kind.as_str().to_string(),
+            subtitle: detail.subtitle,
+            favorite: detail.favorite,
+            tags: detail.tags,
+            notes: detail.notes,
+            fields: detail
+                .fields
+                .into_iter()
+                .map(|field| ItemFieldOutput {
+                    name: field.name,
+                    label: field.label,
+                    value: field.value,
+                    secret: field.secret,
+                })
+                .collect(),
+            created_at: detail.created_at.to_rfc3339(),
+            updated_at: detail.updated_at.to_rfc3339(),
+        }
+    }
+}
+
+/// Output of `use_secret`. Contains no secret value.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SecretUsedOutput {
+    /// Item UUID.
+    pub id: String,
+    /// Field that was copied or inserted.
+    pub field: String,
+    /// Action performed (`clipboard`).
+    pub action: String,
+    /// Seconds until the clipboard is cleared.
+    pub clipboard_clear_seconds: u64,
+    /// Human-readable confirmation.
+    pub message: String,
+}
+
+/// Output of `vault_health`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct VaultHealthOutput {
+    /// Number of logins analyzed.
+    pub total_logins: usize,
+    /// Weak passwords.
+    pub weak: usize,
+    /// Reused passwords.
+    pub reused: usize,
+    /// Old passwords.
+    pub old: usize,
+    /// Logins missing TOTP.
+    pub missing_totp: usize,
+    /// Overall score (0-100).
+    pub score: u8,
+}
+
+impl From<HealthReport> for VaultHealthOutput {
+    fn from(report: HealthReport) -> Self {
+        Self {
+            total_logins: report.total_logins,
+            weak: report.weak,
+            reused: report.reused,
+            old: report.old,
+            missing_totp: report.missing_totp,
+            score: report.score,
+        }
+    }
+}
+
+/// Builds the offline status payload for a given vault path.
 pub fn vault_status_for_path(path: &Path) -> VaultStatusOutput {
     let vault_exists = path.is_file();
     let vault_path = path.to_string_lossy().into_owned();
@@ -119,7 +349,7 @@ pub fn vault_status_for_path(path: &Path) -> VaultStatusOutput {
             "No vault file found at {vault_path}. Create one in AgentVault Desktop or set AGENTVAULT_PATH."
         )
     } else {
-        "Vault file found, but no unlocked session bridge is connected in this build. Offline tools such as generate_password remain available.".to_string()
+        "Vault file found, but no unlocked session bridge is connected. Offline tools such as generate_password remain available.".to_string()
     };
     VaultStatusOutput {
         vault_exists,
@@ -129,6 +359,42 @@ pub fn vault_status_for_path(path: &Path) -> VaultStatusOutput {
         item_count: None,
         message,
     }
+}
+
+fn client_name() -> String {
+    std::env::var("AGENTVAULT_AGENT_NAME")
+        .ok()
+        .map(|name| name.trim().chars().take(80).collect::<String>())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "MCP local (agentvault-mcp)".to_string())
+}
+
+fn bridge_error(error: impl std::fmt::Display) -> McpError {
+    McpError::internal_error(
+        format!(
+            "AgentVault Desktop bridge unavailable: {error}. Open AgentVault Desktop and unlock the vault, then retry."
+        ),
+        None,
+    )
+}
+
+fn response_error(error: AppError) -> McpError {
+    McpError::internal_error(format!("{}: {}", error.code, error.message), None)
+}
+
+fn call_bridge(request: AppRequest) -> Result<AppResponse, McpError> {
+    let endpoint = av_ipc::endpoint_name();
+    let response = IpcClient::call(&endpoint, &client_name(), &request).map_err(bridge_error)?;
+    match response {
+        AppResponse::Error(error) => Err(response_error(error)),
+        other => Ok(other),
+    }
+}
+
+async fn call_bridge_blocking(request: AppRequest) -> Result<AppResponse, McpError> {
+    tokio::task::spawn_blocking(move || call_bridge(request))
+        .await
+        .map_err(|err| McpError::internal_error(format!("bridge task failed: {err}"), None))?
 }
 
 /// The AgentVault MCP server.
@@ -163,7 +429,34 @@ impl AgentVaultServer {
         description = "Report whether an AgentVault vault file exists at the configured path and whether an unlocked desktop session is available for agent queries. Does not reveal secrets."
     )]
     pub fn vault_status(&self) -> Json<VaultStatusOutput> {
-        Json(vault_status_for_path(&resolve_vault_path()))
+        let path = resolve_vault_path();
+        let mut output = vault_status_for_path(&path);
+        if let Ok(AppResponse::Status(status)) = IpcClient::call(
+            &av_ipc::endpoint_name(),
+            &client_name(),
+            &AppRequest::Status,
+        ) {
+            output.vault_exists = status.vault_exists;
+            output.vault_path = status.vault_path;
+            output.unlocked = status.unlocked;
+            output.bridge_available = true;
+            output.item_count = status.item_count;
+            output.message = if !status.vault_exists {
+                format!(
+                    "No vault file found at {}. Create one in AgentVault Desktop.",
+                    output.vault_path
+                )
+            } else if status.unlocked {
+                format!(
+                    "AgentVault Desktop is unlocked and connected ({} items).",
+                    status.item_count.unwrap_or(0)
+                )
+            } else {
+                "AgentVault Desktop is connected but the vault is locked. Unlock it to query items."
+                    .to_string()
+            };
+        }
+        Json(output)
     }
 
     /// Generates a cryptographically secure random password locally.
@@ -199,6 +492,155 @@ impl AgentVaultServer {
             character_classes,
         }))
     }
+
+    /// Generates a cryptographically secure passphrase locally.
+    #[tool(
+        name = "generate_passphrase",
+        description = "Generate a cryptographically secure passphrase from the embedded BIP-39 English wordlist. Works offline. Defaults: 6 unique words separated by '-'."
+    )]
+    pub fn generate_passphrase(
+        &self,
+        Parameters(args): Parameters<GeneratePassphraseArgs>,
+    ) -> Result<Json<GeneratePassphraseOutput>, McpError> {
+        let options = args.into_options()?;
+        let generated = generate_passphrase(&options)
+            .map_err(|err| McpError::internal_error(err.to_string(), None))?;
+        Ok(Json(GeneratePassphraseOutput {
+            passphrase: generated.passphrase,
+            word_count: generated.word_count,
+            entropy_bits: generated.entropy_bits,
+        }))
+    }
+
+    /// Searches vault metadata (titles, usernames, URLs, tags); never secrets.
+    #[tool(
+        name = "search_items",
+        description = "Search vault items by non-secret metadata (title, username, URL, provider, tags). Requires an unlocked AgentVault Desktop session. Never returns passwords or secret fields."
+    )]
+    pub async fn search_items(
+        &self,
+        Parameters(args): Parameters<SearchItemsArgs>,
+    ) -> Result<Json<SearchItemsOutput>, McpError> {
+        let limit = args.limit.unwrap_or(20).clamp(1, 50) as usize;
+        let response = call_bridge_blocking(AppRequest::SearchItems {
+            query: args.query.unwrap_or_default(),
+            limit: Some(limit),
+        })
+        .await?;
+        let AppResponse::Items(items) = response else {
+            return Err(McpError::internal_error(
+                "unexpected bridge response for search_items",
+                None,
+            ));
+        };
+        let items: Vec<ItemSummaryOutput> = items.into_iter().map(Into::into).collect();
+        Ok(Json(SearchItemsOutput {
+            count: items.len(),
+            items,
+        }))
+    }
+
+    /// Lists items with metadata only.
+    #[tool(
+        name = "list_items",
+        description = "List vault items (metadata only, no secrets), up to 50 at a time. Requires an unlocked AgentVault Desktop session."
+    )]
+    pub async fn list_items(
+        &self,
+        Parameters(args): Parameters<SearchItemsArgs>,
+    ) -> Result<Json<SearchItemsOutput>, McpError> {
+        let limit = args.limit.unwrap_or(20).clamp(1, 50) as usize;
+        let response = call_bridge_blocking(AppRequest::SearchItems {
+            query: String::new(),
+            limit: Some(limit),
+        })
+        .await?;
+        let AppResponse::Items(items) = response else {
+            return Err(McpError::internal_error(
+                "unexpected bridge response for list_items",
+                None,
+            ));
+        };
+        let items: Vec<ItemSummaryOutput> = items.into_iter().map(Into::into).collect();
+        Ok(Json(SearchItemsOutput {
+            count: items.len(),
+            items,
+        }))
+    }
+
+    /// Returns one item with every secret field redacted.
+    #[tool(
+        name = "get_item",
+        description = "Return one item by UUID as metadata only. Secret values are always redacted and can never be read by the agent; use use_secret when the user authorizes copying or inserting a field."
+    )]
+    pub async fn get_item(
+        &self,
+        Parameters(args): Parameters<GetItemArgs>,
+    ) -> Result<Json<GetItemOutput>, McpError> {
+        let response = call_bridge_blocking(AppRequest::GetItem { id: args.id }).await?;
+        let AppResponse::Item(detail) = response else {
+            return Err(McpError::internal_error(
+                "unexpected bridge response for get_item",
+                None,
+            ));
+        };
+        Ok(Json(detail.into()))
+    }
+
+    /// Copies or inserts one secret field after explicit user approval. The
+    /// secret value never leaves AgentVault Desktop.
+    #[tool(
+        name = "use_secret",
+        description = "Ask AgentVault Desktop to copy or insert one secret field (password, totp, key, body, number, cvv, private_key, passphrase, notes) into the user's clipboard after explicit time-limited approval. The tool returns only a confirmation; the agent never receives the secret value. Requires an unlocked desktop session."
+    )]
+    pub async fn use_secret(
+        &self,
+        Parameters(args): Parameters<UseSecretArgs>,
+    ) -> Result<Json<SecretUsedOutput>, McpError> {
+        let response = call_bridge_blocking(AppRequest::UseSecret {
+            id: args.id,
+            field: args.field,
+            reason: args.reason,
+        })
+        .await?;
+        let AppResponse::SecretUsed {
+            id,
+            field,
+            action,
+            clipboard_clear_seconds,
+        } = response
+        else {
+            return Err(McpError::internal_error(
+                "unexpected bridge response for use_secret",
+                None,
+            ));
+        };
+        Ok(Json(SecretUsedOutput {
+            id: id.to_string(),
+            field,
+            action: action.clone(),
+            clipboard_clear_seconds,
+            message: format!(
+                "Aprobado por el usuario: el secreto se movió a {action} y se borrará a los {clipboard_clear_seconds} s. El agente no ha recibido el valor."
+            ),
+        }))
+    }
+
+    /// Returns aggregate vault health metrics without secrets.
+    #[tool(
+        name = "vault_health",
+        description = "Return aggregate password health metrics (weak, reused, old, missing TOTP, score) without exposing any secrets. Requires an unlocked AgentVault Desktop session."
+    )]
+    pub async fn vault_health(&self) -> Result<Json<VaultHealthOutput>, McpError> {
+        let response = call_bridge_blocking(AppRequest::VaultHealth).await?;
+        let AppResponse::Health(report) = response else {
+            return Err(McpError::internal_error(
+                "unexpected bridge response for vault_health",
+                None,
+            ));
+        };
+        Ok(Json(report.into()))
+    }
 }
 
 #[tool_handler]
@@ -213,14 +655,23 @@ impl ServerHandler for AgentVaultServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(server_info)
             .with_instructions(
-                "AgentVault MCP exposes local secret tooling. `generate_password` works offline. `vault_status` checks vault presence; vault search and secret reveal require an unlocked AgentVault desktop session with explicit, time-limited user approval. Never paste secrets into logs or commit them to files.",
+                "AgentVault MCP exposes local vault tooling. generate_password and generate_passphrase work offline. Vault tools require AgentVault Desktop to be open and unlocked. Agents can read non-secret metadata, search, and read aggregate health. Stored passwords, TOTP codes, API keys, notes, card data and SSH keys are NEVER returned to agents: use use_secret to ask the user to copy or insert one field; the desktop app prompts for time-limited approval and returns only a confirmation. Prefer metadata and request only what is truly needed.",
             )
     }
 }
 
 /// Names of tools currently registered in this build.
 pub fn registered_tool_names() -> Vec<&'static str> {
-    vec![tools::VAULT_STATUS, tools::GENERATE_PASSWORD]
+    vec![
+        av_ipc::tools::VAULT_STATUS,
+        av_ipc::tools::GENERATE_PASSWORD,
+        av_ipc::tools::GENERATE_PASSPHRASE,
+        av_ipc::tools::SEARCH_ITEMS,
+        av_ipc::tools::LIST_ITEMS,
+        av_ipc::tools::GET_ITEM,
+        av_ipc::tools::USE_SECRET,
+        av_ipc::tools::VAULT_HEALTH,
+    ]
 }
 
 #[cfg(test)]
@@ -251,8 +702,19 @@ mod tests {
             .collect();
         expected.sort();
         assert_eq!(names, expected);
-        assert!(names.iter().any(|name| name == "vault_status"));
-        assert!(names.iter().any(|name| name == "generate_password"));
+        assert_eq!(names.len(), 8);
+        for name in [
+            "vault_status",
+            "generate_password",
+            "generate_passphrase",
+            "search_items",
+            "list_items",
+            "get_item",
+            "use_secret",
+            "vault_health",
+        ] {
+            assert!(names.iter().any(|candidate| candidate == name));
+        }
     }
 
     #[test]
@@ -319,5 +781,52 @@ mod tests {
             .err()
             .expect("short length fails");
         assert_eq!(error.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+    }
+
+    #[test]
+    fn generate_passphrase_tool_uses_defaults_and_options() {
+        let server = AgentVaultServer::new();
+        let Json(output) = server
+            .generate_passphrase(Parameters(GeneratePassphraseArgs::default()))
+            .expect("default passphrase");
+        assert_eq!(output.word_count, 6);
+        assert_eq!(output.passphrase.split('-').count(), 6);
+        assert!(output.entropy_bits >= 66.0);
+
+        let error = server
+            .generate_passphrase(Parameters(GeneratePassphraseArgs {
+                word_count: Some(2),
+                ..GeneratePassphraseArgs::default()
+            }))
+            .err()
+            .expect("invalid word count fails");
+        assert_eq!(error.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+    }
+
+    #[test]
+    fn item_detail_mapping_redacts_secrets() {
+        let detail = av_ipc::item_detail(&av_core::Item {
+            id: uuid::Uuid::nil(),
+            title: "Test".to_string(),
+            favorite: false,
+            tags: Vec::new(),
+            notes: Some(av_core::SecretString::new("secret note")),
+            data: av_core::ItemData::Login(av_core::LoginData::new(
+                "user",
+                av_core::SecretString::new("pass-123456"),
+                vec![],
+            )),
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        });
+        let output: GetItemOutput = detail.into();
+        assert!(output.notes.is_none());
+        let password = output
+            .fields
+            .iter()
+            .find(|field| field.name == "password")
+            .unwrap();
+        assert!(password.value.is_none());
+        assert!(password.secret);
     }
 }

@@ -12,8 +12,8 @@ USAGE:
 
 COMMANDS:
     dev            Run AgentVault Desktop with the fast development profile
-    build          Build AgentVault Desktop with the fast development profile
-    release        Build the official release binary (optimized, stripped)
+    build          Build AgentVault Desktop, MCP and CLI (dev profile)
+    release        Build all release binaries (optimized, stripped)
     mcp            Run the local MCP stdio server
     fmt            Format the workspace
     fmt-check      Check formatting without modifying files
@@ -38,8 +38,23 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         "dev" => run_cargo(&["run", "-p", "av-app"], &extra),
-        "build" => run_cargo(&["build", "-p", "av-app"], &extra),
-        "release" => run_cargo(&["build", "-p", "av-app", "--release"], &extra),
+        "build" => run_cargo(
+            &["build", "-p", "av-app", "-p", "av-mcp", "-p", "av-cli"],
+            &extra,
+        ),
+        "release" => run_cargo(
+            &[
+                "build",
+                "-p",
+                "av-app",
+                "-p",
+                "av-mcp",
+                "-p",
+                "av-cli",
+                "--release",
+            ],
+            &extra,
+        ),
         "mcp" => run_cargo(&["run", "-p", "av-mcp", "--bin", "agentvault-mcp"], &extra),
         "fmt" => run_cargo(&["fmt", "--all"], &extra),
         "fmt-check" => run_cargo(&["fmt", "--all", "--", "--check"], &extra),

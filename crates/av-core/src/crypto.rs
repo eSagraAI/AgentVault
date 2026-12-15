@@ -16,8 +16,8 @@ pub const NONCE_LEN: usize = 24;
 pub const KEY_LEN: usize = 32;
 /// Envelope format identifier.
 pub const VAULT_FORMAT: &str = "agentvault";
-/// Envelope format version.
-pub const VAULT_FORMAT_VERSION: u32 = 1;
+/// Envelope format version (v2 wraps a random DEK with the password-derived KEK).
+pub const VAULT_FORMAT_VERSION: u32 = 2;
 
 /// Argon2id cost parameters stored in the envelope header.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

@@ -5,6 +5,7 @@ members = [
     "crates/av-ipc",
     "crates/av-mcp",
     "crates/av-app",
+    "crates/av-cli",
     "xtask",
 ]
 
@@ -13,6 +14,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
 authors = ["AgentVault contributors"]
+license = "MIT"
 repository = "https://github.com/eSagraAI/AgentVault"
 publish = false
 
@@ -21,17 +23,23 @@ av-core = { path = "crates/av-core" }
 av-ipc = { path = "crates/av-ipc" }
 argon2 = "0.5"
 base64 = "0.22"
-chacha20poly1305 = "0.10"
-chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+ chacha20poly1305 = "0.10"
+ chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+ csv = "1"
+ hmac = "0.12"
+ interprocess = "2.4"
 gpui = "0.3.0"
 gpui_platform = "0.3.0"
-rand = "0.8"
-rmcp = { version = "3.14.0", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
+ rand = "0.8"
+ rmcp = { version = "3.14.0", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
+ rpassword = "7.5"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tempfile = "3"
-thiserror = "2"
-tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "signal"] }
+ serde_json = "1"
+ sha1 = "0.10"
+ sha2 = "0.10"
+ tempfile = "3"
+ thiserror = "2"
+ tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "signal", "sync"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
 

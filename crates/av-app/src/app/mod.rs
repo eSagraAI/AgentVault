@@ -1,8 +1,11 @@
+mod agents;
 mod auth;
 mod components;
+mod generator;
 mod modal;
 mod overview;
 mod palette;
+mod settings;
 mod shell;
 
 use std::{path::PathBuf, time::Duration};
@@ -31,6 +34,7 @@ pub(crate) enum Filter {
     All,
     Favorites,
     Kind(ItemKind),
+    Agents,
 }
 
 impl Filter {
@@ -40,6 +44,7 @@ impl Filter {
             Self::All => "Todos los elementos",
             Self::Favorites => "Favoritos",
             Self::Kind(kind) => theme::kind_label(kind),
+            Self::Agents => "Actividad de agentes",
         }
     }
 }
@@ -49,67 +54,452 @@ pub(crate) enum Field {
     MasterPassword,
     ConfirmPassword,
     Search,
-    AddTitle,
-    AddUsername,
-    AddPassword,
-    AddUrl,
-    AddNotes,
+    ModalTitle,
+    ModalInput(usize),
+    ModalTags,
+    ModalNotes,
 }
 
-impl Field {
-    fn next_modal(self) -> Self {
-        match self {
-            Self::AddTitle => Self::AddUsername,
-            Self::AddUsername => Self::AddPassword,
-            Self::AddPassword => Self::AddUrl,
-            Self::AddUrl => Self::AddNotes,
-            Self::AddNotes => Self::AddTitle,
-            other => other,
-        }
-    }
-
-    fn prev_modal(self) -> Self {
-        match self {
-            Self::AddTitle => Self::AddNotes,
-            Self::AddUsername => Self::AddTitle,
-            Self::AddPassword => Self::AddUsername,
-            Self::AddUrl => Self::AddPassword,
-            Self::AddNotes => Self::AddUrl,
-            other => other,
-        }
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ModalPurpose {
+    Create,
+    Edit(uuid::Uuid),
 }
 
-#[derive(Default)]
-pub(crate) struct AddLoginModal {
+pub(crate) struct ModalInput {
+    pub(crate) key: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) placeholder: &'static str,
+    pub(crate) value: String,
+    pub(crate) secret: bool,
+    pub(crate) multiline: bool,
+}
+
+pub(crate) struct ItemModal {
+    pub(crate) purpose: ModalPurpose,
+    pub(crate) kind: ItemKind,
     pub(crate) title: String,
-    pub(crate) username: String,
-    pub(crate) password: String,
-    pub(crate) url: String,
+    pub(crate) tags: String,
     pub(crate) notes: String,
-    pub(crate) show_password: bool,
+    pub(crate) fields: Vec<ModalInput>,
+    pub(crate) show_secrets: bool,
     pub(crate) error: Option<String>,
 }
 
-impl Drop for AddLoginModal {
-    fn drop(&mut self) {
-        self.password.zeroize();
+fn modal_fields_for(kind: ItemKind) -> Vec<ModalInput> {
+    let field = |key, label, placeholder, secret, multiline| ModalInput {
+        key,
+        label,
+        placeholder,
+        value: String::new(),
+        secret,
+        multiline,
+    };
+    match kind {
+        ItemKind::Login => vec![
+            field(
+                "username",
+                "USUARIO O EMAIL",
+                "tu@ejemplo.com",
+                false,
+                false,
+            ),
+            field(
+                "password",
+                "CONTRASEÑA",
+                "Genera o escribe una contraseña",
+                true,
+                false,
+            ),
+            field("urls", "URL (OPCIONAL)", "https://…", false, false),
+            field(
+                "totp_secret",
+                "SECRETO TOTP (OPCIONAL)",
+                "Base32, p. ej. JBSWY3DP…",
+                true,
+                false,
+            ),
+        ],
+        ItemKind::ApiKey => vec![
+            field("provider", "PROVEEDOR", "OpenAI, Stripe…", false, false),
+            field("key", "CLAVE API", "sk-…", true, false),
+            field(
+                "scopes",
+                "SCOPES (OPCIONAL)",
+                "chat, read:user",
+                false,
+                false,
+            ),
+            field(
+                "expires_at",
+                "CADUCA (OPCIONAL)",
+                "AAAA-MM-DD",
+                false,
+                false,
+            ),
+        ],
+        ItemKind::SecureNote => vec![field(
+            "body",
+            "CONTENIDO",
+            "Escribe la nota cifrada…",
+            true,
+            true,
+        )],
+        ItemKind::CreditCard => vec![
+            field(
+                "cardholder",
+                "TITULAR",
+                "Nombre en la tarjeta",
+                false,
+                false,
+            ),
+            field("number", "NÚMERO", "•••• •••• •••• ••••", true, false),
+            field("expiry", "CADUCIDAD", "MM/AA", false, false),
+            field("cvv", "CVV", "123", true, false),
+            field(
+                "issuer",
+                "EMISOR (OPCIONAL)",
+                "Visa, Mastercard…",
+                false,
+                false,
+            ),
+            field(
+                "billing_address",
+                "DIRECCIÓN DE FACTURACIÓN (OPCIONAL)",
+                "Calle, ciudad, país",
+                false,
+                true,
+            ),
+        ],
+        ItemKind::Identity => vec![
+            field(
+                "full_name",
+                "NOMBRE COMPLETO",
+                "Nombre y apellidos",
+                false,
+                false,
+            ),
+            field("email", "EMAIL", "tu@ejemplo.com", false, false),
+            field("phone", "TELÉFONO", "+34…", false, false),
+            field("address", "DIRECCIÓN", "Calle, ciudad, país", false, true),
+            field(
+                "company",
+                "EMPRESA (OPCIONAL)",
+                "Organización",
+                false,
+                false,
+            ),
+        ],
+        ItemKind::SshKey => vec![
+            field(
+                "public_key",
+                "CLAVE PÚBLICA",
+                "ssh-ed25519 AAAA…",
+                false,
+                true,
+            ),
+            field(
+                "private_key",
+                "CLAVE PRIVADA",
+                concat!("-----BEGIN ", "OPENSSH PRIVATE KEY-----"),
+                true,
+                true,
+            ),
+            field(
+                "passphrase",
+                "FRASE DE PASO (OPCIONAL)",
+                "Passphrase de la clave",
+                true,
+                false,
+            ),
+            field(
+                "comment",
+                "COMENTARIO (OPCIONAL)",
+                "Fingerprint, host…",
+                false,
+                false,
+            ),
+        ],
     }
 }
 
-impl AddLoginModal {
-    fn set_password(&mut self, value: String) {
-        self.password = value;
+impl ItemModal {
+    pub(crate) fn new(kind: ItemKind) -> Self {
+        Self {
+            purpose: ModalPurpose::Create,
+            kind,
+            title: String::new(),
+            tags: String::new(),
+            notes: String::new(),
+            fields: modal_fields_for(kind),
+            show_secrets: false,
+            error: None,
+        }
     }
 
-    fn field_mut(&mut self, field: Field) -> Option<&mut String> {
+    pub(crate) fn from_item(item: &av_core::Item) -> Self {
+        let mut modal = Self::new(item.kind());
+        modal.purpose = ModalPurpose::Edit(item.id);
+        modal.title = item.title.clone();
+        modal.tags = item.tags.join(", ");
+        modal.notes = item
+            .notes
+            .as_ref()
+            .map(|notes| notes.expose().to_string())
+            .unwrap_or_default();
+        let set = |fields: &mut [ModalInput], key: &str, value: String| {
+            if let Some(field) = fields.iter_mut().find(|field| field.key == key) {
+                field.value = value;
+            }
+        };
+        match &item.data {
+            ItemData::Login(data) => {
+                set(&mut modal.fields, "username", data.username.clone());
+                set(
+                    &mut modal.fields,
+                    "password",
+                    data.password.expose().to_string(),
+                );
+                set(&mut modal.fields, "urls", data.urls.join(", "));
+                set(
+                    &mut modal.fields,
+                    "totp_secret",
+                    data.totp_secret
+                        .as_ref()
+                        .map(|secret| secret.expose().to_string())
+                        .unwrap_or_default(),
+                );
+            }
+            ItemData::ApiKey(data) => {
+                set(&mut modal.fields, "provider", data.provider.clone());
+                set(&mut modal.fields, "key", data.key.expose().to_string());
+                set(&mut modal.fields, "scopes", data.scopes.join(", "));
+                set(
+                    &mut modal.fields,
+                    "expires_at",
+                    data.expires_at
+                        .map(|value| value.format("%Y-%m-%d").to_string())
+                        .unwrap_or_default(),
+                );
+            }
+            ItemData::SecureNote(data) => {
+                set(&mut modal.fields, "body", data.body.expose().to_string());
+            }
+            ItemData::CreditCard(data) => {
+                set(&mut modal.fields, "cardholder", data.cardholder.clone());
+                set(
+                    &mut modal.fields,
+                    "number",
+                    data.number.expose().to_string(),
+                );
+                set(&mut modal.fields, "expiry", data.expiry.clone());
+                set(&mut modal.fields, "cvv", data.cvv.expose().to_string());
+                set(
+                    &mut modal.fields,
+                    "issuer",
+                    data.issuer.clone().unwrap_or_default(),
+                );
+                set(
+                    &mut modal.fields,
+                    "billing_address",
+                    data.billing_address.clone().unwrap_or_default(),
+                );
+            }
+            ItemData::Identity(data) => {
+                set(&mut modal.fields, "full_name", data.full_name.clone());
+                set(&mut modal.fields, "email", data.email.clone());
+                set(&mut modal.fields, "phone", data.phone.clone());
+                set(&mut modal.fields, "address", data.address.clone());
+                set(
+                    &mut modal.fields,
+                    "company",
+                    data.company.clone().unwrap_or_default(),
+                );
+            }
+            ItemData::SshKey(data) => {
+                set(&mut modal.fields, "public_key", data.public_key.clone());
+                set(
+                    &mut modal.fields,
+                    "private_key",
+                    data.private_key.expose().to_string(),
+                );
+                set(
+                    &mut modal.fields,
+                    "passphrase",
+                    data.passphrase
+                        .as_ref()
+                        .map(|secret| secret.expose().to_string())
+                        .unwrap_or_default(),
+                );
+                set(
+                    &mut modal.fields,
+                    "comment",
+                    data.comment.clone().unwrap_or_default(),
+                );
+            }
+        }
+        modal
+    }
+
+    pub(crate) fn value(&self, key: &str) -> &str {
+        self.fields
+            .iter()
+            .find(|field| field.key == key)
+            .map(|field| field.value.as_str())
+            .unwrap_or("")
+    }
+
+    pub(crate) fn set_kind(&mut self, kind: ItemKind) {
+        if self.purpose != ModalPurpose::Create || self.kind == kind {
+            return;
+        }
+        self.kind = kind;
+        self.fields = modal_fields_for(kind);
+        self.show_secrets = false;
+        self.error = None;
+    }
+
+    pub(crate) fn focus_mut(&mut self, field: Field) -> Option<&mut String> {
         match field {
-            Field::AddTitle => Some(&mut self.title),
-            Field::AddUsername => Some(&mut self.username),
-            Field::AddPassword => Some(&mut self.password),
-            Field::AddUrl => Some(&mut self.url),
-            Field::AddNotes => Some(&mut self.notes),
+            Field::ModalTitle => Some(&mut self.title),
+            Field::ModalInput(index) => self.fields.get_mut(index).map(|field| &mut field.value),
+            Field::ModalTags => Some(&mut self.tags),
+            Field::ModalNotes => Some(&mut self.notes),
             _ => None,
+        }
+    }
+
+    pub(crate) fn is_multiline_field(&self, field: Field) -> bool {
+        match field {
+            Field::ModalNotes => true,
+            Field::ModalInput(index) => self.fields.get(index).is_some_and(|field| field.multiline),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn next_focus(&self, current: Field, backward: bool) -> Field {
+        let mut order = vec![Field::ModalTitle];
+        order.extend((0..self.fields.len()).map(Field::ModalInput));
+        order.push(Field::ModalTags);
+        order.push(Field::ModalNotes);
+        let index = order
+            .iter()
+            .position(|field| *field == current)
+            .unwrap_or(0);
+        let len = order.len();
+        let next = if backward {
+            (index + len - 1) % len
+        } else {
+            (index + 1) % len
+        };
+        order[next]
+    }
+
+    pub(crate) fn to_draft(&self) -> Result<ItemDraft, String> {
+        let title = self.title.trim();
+        if title.is_empty() {
+            return Err("El título es obligatorio.".to_string());
+        }
+        let tags = self
+            .tags
+            .split(',')
+            .map(str::trim)
+            .filter(|tag| !tag.is_empty())
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        let notes = {
+            let trimmed = self.notes.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        };
+        let opt = |value: &str| {
+            let trimmed = value.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        };
+        let data = match self.kind {
+            ItemKind::Login => {
+                let urls = self
+                    .value("urls")
+                    .split([',', '\n'])
+                    .map(str::trim)
+                    .filter(|url| !url.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                let mut data = LoginData::new(
+                    self.value("username").trim().to_string(),
+                    SecretString::new(self.value("password")),
+                    urls,
+                );
+                data.totp_secret = opt(self.value("totp_secret")).map(SecretString::new);
+                ItemData::Login(data)
+            }
+            ItemKind::ApiKey => {
+                let expires_at = match opt(self.value("expires_at")) {
+                    Some(value) => {
+                        let date = chrono::NaiveDate::parse_from_str(&value, "%Y-%m-%d").map_err(
+                            |_| {
+                                "La fecha de caducidad debe tener el formato AAAA-MM-DD."
+                                    .to_string()
+                            },
+                        )?;
+                        Some(chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(
+                            date.and_hms_opt(0, 0, 0).unwrap_or_default(),
+                            chrono::Utc,
+                        ))
+                    }
+                    None => None,
+                };
+                ItemData::ApiKey(av_core::ApiKeyData {
+                    provider: self.value("provider").trim().to_string(),
+                    key: SecretString::new(self.value("key")),
+                    scopes: self
+                        .value("scopes")
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|scope| !scope.is_empty())
+                        .map(str::to_string)
+                        .collect(),
+                    expires_at,
+                })
+            }
+            ItemKind::SecureNote => ItemData::SecureNote(av_core::SecureNoteData {
+                body: SecretString::new(self.value("body")),
+            }),
+            ItemKind::CreditCard => ItemData::CreditCard(av_core::CreditCardData {
+                cardholder: self.value("cardholder").trim().to_string(),
+                number: SecretString::new(self.value("number")),
+                expiry: self.value("expiry").trim().to_string(),
+                cvv: SecretString::new(self.value("cvv")),
+                issuer: opt(self.value("issuer")),
+                billing_address: opt(self.value("billing_address")),
+            }),
+            ItemKind::Identity => ItemData::Identity(av_core::IdentityData {
+                full_name: self.value("full_name").trim().to_string(),
+                email: self.value("email").trim().to_string(),
+                phone: self.value("phone").trim().to_string(),
+                address: self.value("address").trim().to_string(),
+                company: opt(self.value("company")),
+            }),
+            ItemKind::SshKey => ItemData::SshKey(av_core::SshKeyData {
+                public_key: self.value("public_key").trim().to_string(),
+                private_key: SecretString::new(self.value("private_key")),
+                passphrase: opt(self.value("passphrase")).map(SecretString::new),
+                comment: opt(self.value("comment")),
+            }),
+        };
+        let mut draft = ItemDraft::new(title.to_string(), data);
+        draft.tags = tags;
+        draft.notes = notes;
+        Ok(draft)
+    }
+}
+
+impl Drop for ItemModal {
+    fn drop(&mut self) {
+        self.notes.zeroize();
+        for field in &mut self.fields {
+            if field.secret {
+                field.value.zeroize();
+            }
         }
     }
 }
@@ -127,6 +517,9 @@ pub(crate) enum PaletteAction {
     ShowAll,
     ShowFavorites,
     ShowKind(ItemKind),
+    ShowAgents,
+    OpenGenerator,
+    ChangePassword,
     CopyMcpConfig,
     OpenItem(uuid::Uuid),
 }
@@ -229,13 +622,23 @@ pub struct AppView {
     pub(crate) search_query: String,
     pub(crate) selected_item: Option<uuid::Uuid>,
     pub(crate) reveal_current: bool,
-    pub(crate) modal: Option<AddLoginModal>,
+    pub(crate) modal: Option<ItemModal>,
+    pub(crate) confirm_delete: Option<(uuid::Uuid, String)>,
+    pub(crate) generator: Option<generator::GeneratorState>,
+    pub(crate) change_password: Option<settings::ChangePasswordState>,
     pub(crate) command_palette: Option<CommandPalette>,
     pub(crate) toast: Option<Toast>,
     pub(crate) session: Option<VaultSession>,
     pub(crate) viewport_width: f32,
     pub(crate) viewport_height: f32,
     _bounds_subscription: Option<gpui::Subscription>,
+    pub(crate) pending_approvals: std::collections::VecDeque<agents::PendingApproval>,
+    pub(crate) grants: Vec<agents::AgentGrant>,
+    pub(crate) audit_log: Vec<av_ipc::AgentAuditEntry>,
+    pub(crate) agent_access_enabled: bool,
+    pub(crate) clock_tick: u64,
+    pub(crate) last_activity: std::time::Instant,
+    _ipc_server: Option<av_ipc::transport::IpcServer>,
     next_ticket: u64,
 }
 
@@ -248,7 +651,10 @@ impl AppView {
             Screen::Onboarding
         };
         let empty = String::new();
-        Self {
+        let audit_log = agents::load_audit_log(&vault_path);
+        let (ipc_tx, ipc_rx) = std::sync::mpsc::channel::<av_ipc::transport::IncomingRequest>();
+        let ipc_server = av_ipc::transport::IpcServer::spawn(av_ipc::endpoint_name(), ipc_tx).ok();
+        let view = Self {
             focus_handle: cx.focus_handle(),
             vault_path,
             screen,
@@ -263,14 +669,64 @@ impl AppView {
             selected_item: None,
             reveal_current: false,
             modal: None,
+            confirm_delete: None,
+            generator: None,
+            change_password: None,
             command_palette: None,
             toast: None,
             session: None,
             viewport_width: 1240.0,
             viewport_height: 800.0,
             _bounds_subscription: None,
+            pending_approvals: std::collections::VecDeque::new(),
+            grants: Vec::new(),
+            audit_log,
+            agent_access_enabled: true,
+            clock_tick: 0,
+            last_activity: std::time::Instant::now(),
+            _ipc_server: ipc_server,
             next_ticket: 0,
-        }
+        };
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                let mut events = Vec::new();
+                loop {
+                    match ipc_rx.try_recv() {
+                        Ok(event) => events.push(event),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                    }
+                }
+                if !events.is_empty()
+                    && this
+                        .update(cx, |app, cx| {
+                            for event in events {
+                                app.handle_ipc_request(event, cx);
+                            }
+                        })
+                        .is_err()
+                {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(70))
+                    .await;
+            }
+        })
+        .detach();
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                if this.update(cx, |app, cx| app.on_tick(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        view
     }
 
     pub(crate) fn observe_bounds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -320,7 +776,7 @@ impl AppView {
     pub(crate) fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.selected_filter = filter;
         self.active_field = None;
-        if filter == Filter::Overview {
+        if matches!(filter, Filter::Overview | Filter::Agents) {
             self.selected_item = None;
             self.reveal_current = false;
             cx.notify();
@@ -334,7 +790,7 @@ impl AppView {
                     Filter::All => true,
                     Filter::Favorites => item.favorite,
                     Filter::Kind(kind) => item.kind() == kind,
-                    Filter::Overview => false,
+                    Filter::Overview | Filter::Agents => false,
                 })
         });
         if !still_visible {
@@ -363,8 +819,33 @@ impl AppView {
         if self.screen != Screen::Unlocked {
             return;
         }
-        self.modal = Some(AddLoginModal::default());
-        self.active_field = Some(Field::AddTitle);
+        self.modal = Some(ItemModal::new(ItemKind::Login));
+        self.active_field = Some(Field::ModalTitle);
+        self.confirm_delete = None;
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_edit_modal(
+        &mut self,
+        id: uuid::Uuid,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.screen != Screen::Unlocked {
+            return;
+        }
+        let Some(item) = self
+            .session
+            .as_ref()
+            .and_then(|session| session.item(id))
+            .cloned()
+        else {
+            return;
+        };
+        self.modal = Some(ItemModal::from_item(&item));
+        self.active_field = Some(Field::ModalTitle);
+        self.confirm_delete = None;
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }
@@ -372,6 +853,64 @@ impl AppView {
     pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) {
         self.modal = None;
         self.active_field = None;
+        cx.notify();
+    }
+
+    pub(crate) fn request_delete(&mut self, id: uuid::Uuid, title: String, cx: &mut Context<Self>) {
+        self.confirm_delete = Some((id, title));
+        self.active_field = None;
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_delete(&mut self, cx: &mut Context<Self>) {
+        self.confirm_delete = None;
+        cx.notify();
+    }
+
+    pub(crate) fn confirm_delete(&mut self, cx: &mut Context<Self>) {
+        let Some((id, _)) = self.confirm_delete.take() else {
+            return;
+        };
+        let result = match self.session.as_mut() {
+            Some(session) => session.delete_item(id).and_then(|_| session.save()),
+            None => Err(VaultError::InvalidInput(
+                "la bóveda está bloqueada".to_string(),
+            )),
+        };
+        match result {
+            Ok(()) => {
+                if self.selected_item == Some(id) {
+                    self.selected_item = None;
+                }
+                self.reveal_current = false;
+                self.show_toast("Elemento eliminado.", cx);
+            }
+            Err(err) => self.show_toast(friendly_error(&err), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_favorite_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_item else {
+            return;
+        };
+        let Some(current) = self
+            .session
+            .as_ref()
+            .and_then(|session| session.item(id))
+            .map(|item| item.favorite)
+        else {
+            return;
+        };
+        let result = match self.session.as_mut() {
+            Some(session) => session
+                .set_favorite(id, !current)
+                .and_then(|_| session.save()),
+            None => Ok(()),
+        };
+        if let Err(err) = result {
+            self.show_toast(friendly_error(&err), cx);
+        }
         cx.notify();
     }
 
@@ -472,11 +1011,18 @@ impl AppView {
         self.modal = None;
         self.command_palette = None;
         self.selected_item = None;
+        self.confirm_delete = None;
+        self.generator = None;
+        self.change_password = None;
+        self.grants.clear();
         self.session = Some(session);
         self.screen = Screen::Unlocked;
+        self.last_activity = std::time::Instant::now();
     }
 
     pub(crate) fn lock_vault(&mut self, cx: &mut Context<Self>) {
+        self.deny_all_pending_on_lock(cx);
+        self.grants.clear();
         self.session = None;
         self.password.zeroize();
         self.password.clear();
@@ -485,6 +1031,9 @@ impl AppView {
         self.show_password = false;
         self.search_query.clear();
         self.modal = None;
+        self.confirm_delete = None;
+        self.generator = None;
+        self.change_password = None;
         self.command_palette = None;
         self.reveal_current = false;
         self.selected_item = None;
@@ -503,36 +1052,33 @@ impl AppView {
         let Some(modal) = self.modal.as_ref() else {
             return;
         };
-        if modal.title.trim().is_empty() {
-            if let Some(modal) = self.modal.as_mut() {
-                modal.error = Some("El título es obligatorio.".to_string());
+        let mut draft = match modal.to_draft() {
+            Ok(draft) => draft,
+            Err(message) => {
+                if let Some(modal) = self.modal.as_mut() {
+                    modal.error = Some(message);
+                }
+                self.active_field = Some(Field::ModalTitle);
+                cx.notify();
+                return;
             }
-            self.active_field = Some(Field::AddTitle);
-            cx.notify();
-            return;
-        }
-
-        let urls = if modal.url.trim().is_empty() {
-            Vec::new()
-        } else {
-            vec![modal.url.trim().to_string()]
         };
-        let mut draft = ItemDraft::new(
-            modal.title.trim(),
-            ItemData::Login(LoginData::new(
-                modal.username.trim().to_string(),
-                SecretString::new(modal.password.clone()),
-                urls,
-            )),
-        );
-        if !modal.notes.trim().is_empty() {
-            draft.notes = Some(modal.notes.clone());
-        }
+        let purpose = modal.purpose;
 
         let result = match self.session.as_mut() {
-            Some(session) => session
-                .add_item(draft)
-                .and_then(|id| session.save().map(|_| id)),
+            Some(session) => match purpose {
+                ModalPurpose::Create => session
+                    .add_item(draft.clone())
+                    .and_then(|id| session.save().map(|_| id)),
+                ModalPurpose::Edit(id) => {
+                    if let Some(existing) = session.item(id) {
+                        draft.favorite = existing.favorite;
+                    }
+                    session
+                        .update_item(id, draft)
+                        .and_then(|_| session.save().map(|_| id))
+                }
+            },
             None => Err(VaultError::InvalidInput(
                 "la bóveda está bloqueada".to_string(),
             )),
@@ -546,7 +1092,13 @@ impl AppView {
                 self.selected_filter = Filter::All;
                 self.search_query.clear();
                 self.reveal_current = false;
-                self.show_toast("Acceso guardado.", cx);
+                self.show_toast(
+                    match purpose {
+                        ModalPurpose::Create => "Elemento guardado.",
+                        ModalPurpose::Edit(_) => "Cambios guardados.",
+                    },
+                    cx,
+                );
             }
             Err(err) => {
                 if let Some(modal) = self.modal.as_mut() {
@@ -559,8 +1111,20 @@ impl AppView {
 
     #[cfg(target_os = "windows")]
     fn titlebar_context(&self) -> String {
-        if self.modal.is_some() {
-            return "Nuevo acceso".to_string();
+        if self.confirm_delete.is_some() {
+            return "Eliminar elemento".to_string();
+        }
+        if !self.pending_approvals.is_empty() {
+            return "Solicitud de agente".to_string();
+        }
+        if self.change_password.is_some() {
+            return "Cambiar contraseña".to_string();
+        }
+        if let Some(modal) = self.modal.as_ref() {
+            return match modal.purpose {
+                ModalPurpose::Create => "Nuevo acceso".to_string(),
+                ModalPurpose::Edit(_) => "Editar acceso".to_string(),
+            };
         }
         if self.command_palette.is_some() {
             return "Comandos".to_string();
@@ -700,7 +1264,7 @@ impl AppView {
             }
         }
 
-        let commands: [(&str, &str, &'static str, u32, PaletteAction); 6] = [
+        let commands: [(&str, &str, &'static str, u32, PaletteAction); 9] = [
             (
                 "Nuevo acceso",
                 "Crear un acceso nuevo",
@@ -728,6 +1292,27 @@ impl AppView {
                 "icons/star.svg",
                 theme::AMBER,
                 PaletteAction::ShowFavorites,
+            ),
+            (
+                "Actividad de agentes",
+                "Permisos temporales e historial",
+                "icons/spark.svg",
+                theme::VIOLET,
+                PaletteAction::ShowAgents,
+            ),
+            (
+                "Abrir generador",
+                "Contraseñas y frases de paso",
+                "icons/key.svg",
+                theme::MINT,
+                PaletteAction::OpenGenerator,
+            ),
+            (
+                "Cambiar contraseña maestra",
+                "Volver a envolver la clave de la bóveda",
+                "icons/shield.svg",
+                theme::MINT,
+                PaletteAction::ChangePassword,
             ),
             (
                 "Copiar configuración MCP",
@@ -796,6 +1381,9 @@ impl AppView {
             PaletteAction::ShowAll => self.set_filter(Filter::All, cx),
             PaletteAction::ShowFavorites => self.set_filter(Filter::Favorites, cx),
             PaletteAction::ShowKind(kind) => self.set_filter(Filter::Kind(kind), cx),
+            PaletteAction::ShowAgents => self.set_filter(Filter::Agents, cx),
+            PaletteAction::OpenGenerator => self.open_generator(window, cx),
+            PaletteAction::ChangePassword => self.open_change_password(window, cx),
             PaletteAction::CopyMcpConfig => self.copy_mcp_config(cx),
             PaletteAction::OpenItem(id) => self.open_item(id, cx),
         }
@@ -926,8 +1514,35 @@ impl AppView {
         if self.busy {
             return;
         }
+        self.last_activity = std::time::Instant::now();
         let keystroke = &event.keystroke;
         let key = keystroke.key.as_str();
+        if self.handle_approval_key(key, cx) {
+            return;
+        }
+        if self.confirm_delete.is_some() {
+            match key {
+                "escape" => self.cancel_delete(cx),
+                "enter" => self.confirm_delete(cx),
+                _ => {}
+            }
+            return;
+        }
+        if self.change_password.is_some() {
+            self.handle_change_password_key(
+                key,
+                keystroke.key_char.as_deref(),
+                keystroke.modifiers.shift,
+                cx,
+            );
+            return;
+        }
+        if self.generator.is_some() {
+            if key == "escape" {
+                self.close_generator(cx);
+            }
+            return;
+        }
         let secondary = keystroke.modifiers.control || keystroke.modifiers.platform;
 
         // Global shortcuts.
@@ -1030,32 +1645,38 @@ impl AppView {
 
         // Modal form capture.
         if self.modal.is_some() {
-            let field = self.active_field.unwrap_or(Field::AddTitle);
+            let field = self.active_field.unwrap_or(Field::ModalTitle);
             match key {
                 "tab" => {
-                    let next = if keystroke.modifiers.shift {
-                        field.prev_modal()
-                    } else {
-                        field.next_modal()
-                    };
+                    let next = self
+                        .modal
+                        .as_ref()
+                        .map(|modal| modal.next_focus(field, keystroke.modifiers.shift))
+                        .unwrap_or(Field::ModalTitle);
                     self.active_field = Some(next);
                     cx.notify();
                     return;
                 }
                 "enter" => {
-                    if field != Field::AddNotes {
+                    let multiline = self
+                        .modal
+                        .as_ref()
+                        .is_some_and(|modal| modal.is_multiline_field(field));
+                    if !multiline {
                         self.submit_modal(cx);
                         return;
                     }
-                    if let Some(modal) = self.modal.as_mut() {
-                        modal.notes.push('\n');
+                    if let Some(modal) = self.modal.as_mut()
+                        && let Some(value) = modal.focus_mut(field)
+                    {
+                        value.push('\n');
                     }
                     cx.notify();
                     return;
                 }
                 "backspace" => {
                     if let Some(modal) = self.modal.as_mut()
-                        && let Some(value) = modal.field_mut(field)
+                        && let Some(value) = modal.focus_mut(field)
                     {
                         value.pop();
                     }
@@ -1064,7 +1685,7 @@ impl AppView {
                 }
                 "space" | " " => {
                     if let Some(modal) = self.modal.as_mut()
-                        && let Some(value) = modal.field_mut(field)
+                        && let Some(value) = modal.focus_mut(field)
                     {
                         value.push(' ');
                     }
@@ -1075,7 +1696,7 @@ impl AppView {
             }
             if let Some(ch) = keystroke.key_char.as_ref() {
                 if let Some(modal) = self.modal.as_mut()
-                    && let Some(value) = modal.field_mut(field)
+                    && let Some(value) = modal.focus_mut(field)
                 {
                     value.push_str(ch);
                     modal.error = None;
@@ -1200,6 +1821,18 @@ impl Render for AppView {
         }
         if self.modal.is_some() {
             body = body.child(self.render_modal(cx));
+        }
+        if self.confirm_delete.is_some() {
+            body = body.child(self.render_delete_confirm(cx));
+        }
+        if !self.pending_approvals.is_empty() {
+            body = body.child(self.render_approval_modal(cx));
+        }
+        if self.generator.is_some() {
+            body = body.child(self.render_generator(cx));
+        }
+        if self.change_password.is_some() {
+            body = body.child(self.render_change_password(cx));
         }
         if let Some(toast) = self.toast.as_ref() {
             body = body.child(self.render_toast(toast));

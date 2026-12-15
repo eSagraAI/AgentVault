@@ -1,16 +1,12 @@
-use std::{
-    collections::HashMap,
-    hash::{Hash, Hasher},
-    time::Duration,
-};
+use std::time::Duration;
 
-use av_core::{ItemData, ItemKind, ItemSummary, VaultSession, VaultStats};
+use av_core::{ItemKind, ItemSummary, VaultSession, VaultStats};
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, SharedString, div, ease_out_quint,
     linear_color_stop, linear_gradient, prelude::*, px, relative, rgb,
 };
 
-use super::{AppView, Filter, components, password_strength};
+use super::{AppView, Filter, components};
 use crate::theme;
 
 pub(crate) struct HealthSummary {
@@ -27,31 +23,8 @@ pub(crate) struct HealthSummary {
 /// Passwords are hashed with a non-cryptographic hasher only to count duplicates
 /// in memory; raw secret values are never copied or exposed.
 pub(crate) fn vault_health(session: &VaultSession) -> HealthSummary {
-    let mut login_count = 0usize;
-    let mut weak = 0usize;
-    let mut hashes: HashMap<u64, usize> = HashMap::new();
-
-    for item in &session.vault().items {
-        let ItemData::Login(login) = &item.data else {
-            continue;
-        };
-        login_count += 1;
-        let secret = login.password.expose();
-        if secret.is_empty() || password_strength(secret).score < 2 {
-            weak += 1;
-        }
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        secret.hash(&mut hasher);
-        *hashes.entry(hasher.finish()).or_insert(0) += 1;
-    }
-
-    let reused = hashes
-        .values()
-        .filter(|count| **count > 1)
-        .map(|count| *count - 1)
-        .sum::<usize>();
-
-    if login_count == 0 {
+    let report = session.health_report();
+    if report.total_logins == 0 {
         return HealthSummary {
             logins: 0,
             weak: 0,
@@ -61,20 +34,16 @@ pub(crate) fn vault_health(session: &VaultSession) -> HealthSummary {
             color: theme::FAINT,
         };
     }
-
-    let penalty = (weak * 18 + reused * 8).min(100) as u8;
-    let score = 100u8.saturating_sub(penalty);
-    let (label, color) = match score {
+    let (label, color) = match report.score {
         85..=100 => ("Excelente", theme::MINT),
         65..=84 => ("Buena", theme::SKY),
         _ => ("Mejorable", theme::AMBER),
     };
-
     HealthSummary {
-        logins: login_count,
-        weak,
-        reused,
-        score,
+        logins: report.total_logins,
+        weak: report.weak,
+        reused: report.reused,
+        score: report.score,
         label,
         color,
     }
@@ -472,7 +441,7 @@ impl AppView {
                     .line_height(px(17.5))
                     .text_color(rgb(theme::TEXT_SOFT))
                     .child(
-                        "Conecta tus agentes por MCP. Solo ven metadatos; cada secreto requiere tu aprobación.",
+                        "Conecta tus agentes por MCP. Solo ven metadatos; nunca reciben secretos, solo pueden pedir que se copien o inserten con tu aprobación.",
                     ),
             )
             .child(
@@ -493,13 +462,7 @@ impl AppView {
                     ))
                     .child(scope_row(
                         "icons/eye.svg",
-                        "Revelar secretos",
-                        "Con aprobación",
-                        theme::AMBER,
-                    ))
-                    .child(scope_row(
-                        "icons/plus.svg",
-                        "Editar bóveda",
+                        "Usar secretos en tu nombre",
                         "Con aprobación",
                         theme::AMBER,
                     )),
@@ -521,7 +484,10 @@ impl AppView {
                             .flex()
                             .flex_wrap()
                             .gap(px(6.0))
-                            .child(tool_chip("vault_status"))
+                            .child(tool_chip("search_items"))
+                            .child(tool_chip("get_item"))
+                            .child(tool_chip("use_secret"))
+                            .child(tool_chip("vault_health"))
                             .child(tool_chip("generate_password")),
                     )
                     .child(
@@ -529,7 +495,7 @@ impl AppView {
                             .text_size(px(10.0))
                             .line_height(px(14.5))
                             .text_color(rgb(theme::FAINT))
-                            .child("Solo las herramientas offline están activas en esta versión."),
+                            .child("El puente local responde mientras la bóveda esté desbloqueada."),
                     ),
             )
             .child(
