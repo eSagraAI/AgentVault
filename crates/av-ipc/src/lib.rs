@@ -156,10 +156,13 @@ pub struct AgentAuditEntry {
 }
 
 /// Builds an item detail with every secret field redacted. No IPC response
-/// ever includes secret values.
+/// ever includes secret values. Metadata strings are additionally scrubbed by
+/// the defense-in-depth redactor so a credential accidentally stored as a
+/// title, tag or plain field cannot cross the agent boundary.
 pub fn item_detail(item: &Item) -> ItemDetail {
     let mut fields = Vec::new();
     let push_plain = |fields: &mut Vec<ItemField>, name: &str, label: &str, value: String| {
+        let value = av_core::redact_text(&value);
         fields.push(ItemField {
             name: name.to_string(),
             label: label.to_string(),
@@ -305,11 +308,15 @@ pub fn item_detail(item: &Item) -> ItemDetail {
 
     ItemDetail {
         id: item.id,
-        title: item.title.clone(),
+        title: av_core::redact_text(&item.title),
         kind: item.kind(),
-        subtitle: item.subtitle(),
+        subtitle: item.subtitle().map(|value| av_core::redact_text(&value)),
         favorite: item.favorite,
-        tags: item.tags.clone(),
+        tags: item
+            .tags
+            .iter()
+            .map(|tag| av_core::redact_text(tag))
+            .collect(),
         notes: None,
         fields,
         created_at: item.created_at,

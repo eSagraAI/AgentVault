@@ -18,7 +18,7 @@ use std::path::Path;
 
 use av_core::{
     HealthReport, ItemSummary, PassphraseOptions, PasswordOptions, generate_passphrase,
-    generate_password, resolve_vault_path,
+    generate_password, redact_text, resolve_vault_path,
 };
 use av_ipc::{AppError, AppRequest, AppResponse, ItemDetail, SecretAction, transport::IpcClient};
 use rmcp::{
@@ -220,11 +220,11 @@ impl From<ItemSummary> for ItemSummaryOutput {
     fn from(summary: ItemSummary) -> Self {
         Self {
             id: summary.id.to_string(),
-            title: summary.title,
+            title: redact_text(&summary.title),
             kind: summary.kind.as_str().to_string(),
-            subtitle: summary.subtitle,
+            subtitle: summary.subtitle.map(|value| redact_text(&value)),
             favorite: summary.favorite,
-            tags: summary.tags,
+            tags: summary.tags.iter().map(|tag| redact_text(tag)).collect(),
             updated_at: summary.updated_at.to_rfc3339(),
         }
     }
@@ -281,19 +281,19 @@ impl From<ItemDetail> for GetItemOutput {
     fn from(detail: ItemDetail) -> Self {
         Self {
             id: detail.id.to_string(),
-            title: detail.title,
+            title: redact_text(&detail.title),
             kind: detail.kind.as_str().to_string(),
-            subtitle: detail.subtitle,
+            subtitle: detail.subtitle.map(|value| redact_text(&value)),
             favorite: detail.favorite,
-            tags: detail.tags,
-            notes: detail.notes,
+            tags: detail.tags.iter().map(|tag| redact_text(tag)).collect(),
+            notes: detail.notes.map(|value| redact_text(&value)),
             fields: detail
                 .fields
                 .into_iter()
                 .map(|field| ItemFieldOutput {
-                    name: field.name,
-                    label: field.label,
-                    value: field.value,
+                    name: redact_text(&field.name),
+                    label: redact_text(&field.label),
+                    value: field.value.map(|value| redact_text(&value)),
                     secret: field.secret,
                 })
                 .collect(),
@@ -351,7 +351,7 @@ impl From<HealthReport> for VaultHealthOutput {
 /// Builds the offline status payload for a given vault path.
 pub fn vault_status_for_path(path: &Path) -> VaultStatusOutput {
     let vault_exists = path.is_file();
-    let vault_path = path.to_string_lossy().into_owned();
+    let vault_path = redact_text(&path.to_string_lossy());
     let message = if !vault_exists {
         format!(
             "No vault file found at {vault_path}. Create one in AgentVault Desktop or set AGENTVAULT_PATH."
@@ -379,15 +379,18 @@ fn client_name() -> String {
 
 fn bridge_error(error: impl std::fmt::Display) -> McpError {
     McpError::internal_error(
-        format!(
+        redact_text(&format!(
             "AgentVault Desktop bridge unavailable: {error}. Open AgentVault Desktop and unlock the vault, then retry."
-        ),
+        )),
         None,
     )
 }
 
 fn response_error(error: AppError) -> McpError {
-    McpError::internal_error(format!("{}: {}", error.code, error.message), None)
+    McpError::internal_error(
+        redact_text(&format!("{}: {}", error.code, error.message)),
+        None,
+    )
 }
 
 fn call_bridge(request: AppRequest, agent_name: &str) -> Result<AppResponse, McpError> {
@@ -405,7 +408,9 @@ async fn call_bridge_blocking(
 ) -> Result<AppResponse, McpError> {
     tokio::task::spawn_blocking(move || call_bridge(request, &agent_name))
         .await
-        .map_err(|err| McpError::internal_error(format!("bridge task failed: {err}"), None))?
+        .map_err(|err| {
+            McpError::internal_error(redact_text(&format!("bridge task failed: {err}")), None)
+        })?
 }
 
 /// The AgentVault MCP server.
@@ -483,7 +488,7 @@ impl AgentVaultServer {
             &AppRequest::Status,
         ) {
             output.vault_exists = status.vault_exists;
-            output.vault_path = status.vault_path;
+            output.vault_path = redact_text(&status.vault_path);
             output.unlocked = status.unlocked;
             output.bridge_available = true;
             output.item_count = status.item_count;
@@ -662,9 +667,9 @@ impl AgentVaultServer {
             Some("clipboard") => SecretAction::Clipboard,
             Some(other) => {
                 return Err(McpError::invalid_params(
-                    format!(
+                    redact_text(&format!(
                         "unsupported use_secret action '{other}' (expected 'type' or 'clipboard')"
-                    ),
+                    )),
                     None,
                 ));
             }
@@ -696,14 +701,14 @@ impl AgentVaultServer {
             field,
             action: action.clone(),
             clipboard_clear_seconds,
-            message: if action == "type" {
+            message: redact_text(&if action == "type" {
                 "Aprobado por el usuario: el secreto se insertó directamente en la ventana destino. El agente no ha recibido el valor."
                     .to_string()
             } else {
                 format!(
                     "Aprobado por el usuario: el secreto se movió al portapapeles y se borrará a los {clipboard_clear_seconds} s. El agente no ha recibido el valor."
                 )
-            },
+            }),
         }))
     }
 
@@ -889,12 +894,32 @@ mod tests {
     }
 
     #[test]
-    fn item_detail_mapping_redacts_secrets() {
+    fn response_error_redacts_secret_like_messages() {
+        let jwt = concat!(
+            "eyJhbGciOiJIUzI1NiJ9",
+            ".",
+            "eyJzdWIiOiIxMjM0NTY3ODkwIn0",
+            ".",
+            "signature"
+        );
+        let error = response_error(AppError {
+            code: "failed".to_string(),
+            message: format!("upstream rejected Bearer {jwt}"),
+        });
+        assert!(!error.message.contains("eyJhbGciOiJIUzI1NiJ9"));
+        assert!(error.message.contains("[REDACTED:SECRET_TOKEN]"));
+    }
+
+    #[test]
+    fn item_detail_mapping_redacts_secrets_and_metadata_tokens() {
         let detail = av_ipc::item_detail(&av_core::Item {
             id: uuid::Uuid::nil(),
-            title: "Test".to_string(),
+            title: format!("Test {}", concat!("sk-", "live-1234567890abcdef")),
             favorite: false,
-            tags: Vec::new(),
+            tags: vec![format!(
+                "token={}",
+                concat!("ghp_", "abcdefghijklmnopqrstuvwxyz123456")
+            )],
             notes: Some(av_core::SecretString::new("secret note")),
             data: av_core::ItemData::Login(av_core::LoginData::new(
                 "user",
@@ -906,6 +931,14 @@ mod tests {
         });
         let output: GetItemOutput = detail.into();
         assert!(output.notes.is_none());
+        assert!(
+            !output
+                .title
+                .contains(concat!("sk-", "live-1234567890abcdef"))
+        );
+        assert!(output.title.contains("[REDACTED:SECRET_TOKEN]"));
+        assert!(!output.tags[0].contains(concat!("ghp_", "abcdefghijklmnopqrstuvwxyz123456")));
+        assert!(output.tags[0].contains("[REDACTED:SECRET_TOKEN]"));
         let password = output
             .fields
             .iter()

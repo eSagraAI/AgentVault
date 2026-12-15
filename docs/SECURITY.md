@@ -11,7 +11,7 @@
 | Robo del archivo `vault.avault` | Cifrado autenticado del payload con DEK aleatoria; la DEK viaja en disco envuelta con KEK derivada de la contraseña maestra mediante Argon2id. |
 | Fuerza bruta offline | Argon2id memory-hard (64 MiB, 3 pasadas, 4 hilos por defecto), sal única de 16 bytes por bóveda/recambio; parámetros guardados y validados en cabecera. |
 | Manipulación del archivo | XChaCha20-Poly1305 con AAD que liga formato, versión, `vault_id`, parámetros KDF/sal y la clave envuelta; escritura atómica; sin distinguir contraseña incorrecta de manipulación. |
-| Fuga por logs, `Debug` o errores | `SecretString` redacta `Debug`; errores no incluyen secretos; el servidor MCP no imprime nada por stdout salvo JSON-RPC. |
+| Fuga por logs, `Debug` o errores | `SecretString` redacta `Debug`; errores no incluyen secretos; el servidor MCP no imprime nada por stdout salvo JSON-RPC; toda salida hacia agentes/CLI se pasa por un redactor defensivo que sustituye credenciales por `[REDACTED:SECRET_TOKEN]`. |
 | Fuga en memoria al bloquear | DEK/KEK en `Zeroizing<[u8; 32]>`; `SecretString` zeroiza en `Drop`; al bloquear se descarta la sesión y se limpia el formulario. |
 | Exfiltración vía agentes | **Los agentes nunca reciben secretos**: `item_detail` redacta siempre los campos secretos y no existe ningún `AppResponse` que transporte un valor secreto. `use_secret` solo pide a la app copiar/insertar un campo tras aprobación humana y TTL; devuelve una confirmación sin valor. |
 | Fuga por portapapeles | Copia explícita (usuario o `use_secret` aprobado); los secretos se borran a los 20 s si el portapapeles sigue conteniendo el valor; aviso visible. |
@@ -117,7 +117,23 @@
 - Auditoría local en `vault.audit.jsonl`: timestamp, cliente, tool, item id, resultado (`pending`, `allowed`, `denied`, `expired`, `locked`, `error`); nunca valores secretos. El historial se muestra en la UI y se limita a 200 entradas en memoria.
 - El toggle global de **Actividad de agentes** desactiva todas las operaciones salvo estado/bloqueo/generación offline.
 
-### 4.3 MCP remoto opcional (Streamable HTTP)
+### 4.3 Redacción defensiva de salida
+
+Además del invariante de que los agentes nunca reciben secretos, todas las cadenas que cruzan una frontera de confianza pasan por `av_core::redact` como segunda barrera:
+
+- **Marcador único**: cualquier valor detectado se sustituye por `[REDACTED:SECRET_TOKEN]`. La función es idempotente: un marcador existente no se vuelve a redactar.
+- **Formatos reconocidos**: tokens con prefijos habituales (OpenAI/Stripe `sk-`, GitHub `ghp_`/`github_pat_`, Slack `xoxb-`, AWS `AKIA`/`ASIA`, Google `AIza`/`ya29.`, JWT `eyJ…`), cabeceras `Bearer`/`Basic`, bloques PEM de clave privada y credenciales embebidas en URLs (`scheme://user:pass@host`).
+- **Valores etiquetados**: `password=`, `API_KEY=...`, `"api_key": "..."`, `?access_token=...`, `set-cookie`, `authorization`, etc. Se conserva la etiqueta y se sustituye solo el valor.
+- **Codificaciones comunes**: percent-encoding, base64/base64url y hex se decodifican para comprobar si ocultan un secreto reconocible y, si es así, se redacta el token codificado completo. `Redactor` registra además valores secretos conocidos (de la bóveda desbloqueada) con sus variantes URL-encoded, JSON-escaped, base64/base64url y hex.
+- **Dónde se aplica**:
+  - `av-ipc::item_detail` redacta título, subtítulo, etiquetas y campos planos antes de construir el DTO.
+  - `av-app` redacta todas las respuestas de agentes justo antes de enviarlas por IPC usando el `Redactor` de la bóveda desbloqueada (elemento/lista afectados; todos los secretos en errores), además de entradas de auditoría, nombre de cliente y motivo de aprobación.
+  - `av-mcp` redacta metadatos de `search_items`/`list_items`/`get_item`, mensajes de `vault_status`, errores del puente y diagnósticos de stderr.
+  - `av-cli` redacta errores, diagnósticos, estado, doctor, avisos de importación y salida de configuración/sync.
+- **Excepciones deliberadas**: `av generate` y `av export` conservan su salida funcional (el usuario pidió explícitamente un secreto nuevo o una exportación en texto plano), y la respuesta de `generate_password`/`generate_passphrase` de MCP no se redacta porque su propósito es devolver un secreto recién generado. Los secretos almacenados nunca se devuelven por MCP.
+- **Límites**: un secreto arbitrario sin patrón reconocible solo se redacta si está registrado en `Redactor` (p. ej. desde la bóveda) o aparece en un formato etiquetado/codificado reconocible; texto libre con contraseñas cortas o sin estructura no se puede distinguir de una palabra normal. La primera barrera sigue siendo no exponer secretos en el diseño.
+
+### 4.4 MCP remoto opcional (Streamable HTTP)
 
 - Por defecto el MCP solo usa stdio y el puente IPC local. El modo remoto se activa explícitamente en **Ajustes → MCP y agentes remotos** o con `agentvault-mcp --http`.
 - El listener HTTP escucha exclusivamente en `127.0.0.1:8788/mcp`. Para agentes remotos (Muse, Rockbot, etc.) se publica con `tailscale serve --https=8443` (solo tailnet) o Cloudflare Tunnel (+ Cloudflare Access recomendado).
