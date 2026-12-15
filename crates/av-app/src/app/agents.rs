@@ -11,15 +11,20 @@ use std::{
 
 use av_core::ItemData;
 use av_ipc::{
-    AgentAuditEntry, AgentScope, AppError, AppRequest, AppResponse, VaultStatusPayload,
-    item_detail, secret_fields, transport::IncomingRequest, usable_secret_value,
+    AgentAuditEntry, AgentScope, AppError, AppRequest, AppResponse, SecretAction,
+    VaultStatusPayload, item_detail, secret_fields, transport::IncomingRequest,
+    usable_secret_value,
 };
 use chrono::Utc;
 use gpui::{AnyElement, Context, div, prelude::*, px, rgb};
 use uuid::Uuid;
 
 use super::{AppView, Filter, components};
-use crate::theme;
+use crate::{
+    i18n::t,
+    t_fmt, theme,
+    typing::{self, WindowTarget},
+};
 
 /// Default lifetime of an approved grant in seconds.
 pub(crate) const APPROVAL_TTL_SECS: u64 = 60;
@@ -27,7 +32,7 @@ pub(crate) const APPROVAL_TTL_SECS: u64 = 60;
 pub(crate) const AUTO_LOCK_SECS: u64 = 300;
 
 pub(crate) enum PendingAction {
-    CopySecret { id: Uuid, field: String },
+    UseSecret { id: Uuid, field: String },
 }
 
 pub(crate) struct PendingApproval {
@@ -39,6 +44,8 @@ pub(crate) struct PendingApproval {
     pub(crate) field_label: String,
     pub(crate) reason: Option<String>,
     pub(crate) scope: AgentScope,
+    pub(crate) secret_action: SecretAction,
+    pub(crate) target: Option<WindowTarget>,
     pub(crate) action: PendingAction,
     pub(crate) respond: mpsc::SyncSender<AppResponse>,
     pub(crate) created_at: Instant,
@@ -48,6 +55,9 @@ pub(crate) struct PendingApproval {
 pub(crate) struct AgentGrant {
     pub(crate) client: String,
     pub(crate) item_id: Uuid,
+    pub(crate) field: String,
+    pub(crate) secret_action: SecretAction,
+    pub(crate) target_hwnd: Option<isize>,
     pub(crate) scope: AgentScope,
     pub(crate) expires_at: Instant,
 }
@@ -84,14 +94,22 @@ fn push_audit_file(vault_path: &Path, entry: &AgentAuditEntry) {
 fn parse_item_id(id: &str) -> Result<Uuid, AppError> {
     Uuid::parse_str(id).map_err(|_| AppError {
         code: "invalid_id".to_string(),
-        message: "El identificador del elemento no es válido.".to_string(),
+        message: t(
+            "El identificador del elemento no es válido.",
+            "The item identifier is not valid.",
+        )
+        .to_string(),
     })
 }
 
 fn locked_error() -> AppResponse {
     AppResponse::Error(AppError {
         code: "locked".to_string(),
-        message: "La bóveda está bloqueada. Desbloquéala en AgentVault Desktop.".to_string(),
+        message: t(
+            "La bóveda está bloqueada. Desbloquéala en AgentVault Desktop.",
+            "The vault is locked. Unlock it in AgentVault Desktop.",
+        )
+        .to_string(),
     })
 }
 
@@ -117,16 +135,16 @@ fn tool_for_request(request: &AppRequest) -> &'static str {
 
 fn field_label(field: &str) -> String {
     match field {
-        secret_fields::PASSWORD => "Contraseña".to_string(),
-        secret_fields::TOTP => "Código TOTP".to_string(),
-        secret_fields::TOTP_SECRET => "Secreto TOTP".to_string(),
-        secret_fields::KEY => "Clave API".to_string(),
-        secret_fields::BODY => "Contenido de nota".to_string(),
-        secret_fields::CARD_NUMBER => "Número de tarjeta".to_string(),
+        secret_fields::PASSWORD => t("Contraseña", "Password").to_string(),
+        secret_fields::TOTP => t("Código TOTP", "TOTP code").to_string(),
+        secret_fields::TOTP_SECRET => t("Secreto TOTP", "TOTP secret").to_string(),
+        secret_fields::KEY => t("Clave API", "API key").to_string(),
+        secret_fields::BODY => t("Contenido de nota", "Note body").to_string(),
+        secret_fields::CARD_NUMBER => t("Número de tarjeta", "Card number").to_string(),
         secret_fields::CVV => "CVV".to_string(),
-        secret_fields::PRIVATE_KEY => "Clave privada SSH".to_string(),
-        secret_fields::PASSPHRASE => "Frase de paso SSH".to_string(),
-        secret_fields::NOTES => "Notas".to_string(),
+        secret_fields::PRIVATE_KEY => t("Clave privada SSH", "SSH private key").to_string(),
+        secret_fields::PASSPHRASE => t("Frase de paso SSH", "SSH passphrase").to_string(),
+        secret_fields::NOTES => t("Notas", "Notes").to_string(),
         other => other.to_string(),
     }
 }
@@ -167,24 +185,52 @@ impl AppView {
         cx.notify();
     }
 
-    fn has_grant(&mut self, client: &str, item_id: Uuid, scope: AgentScope) -> bool {
+    fn has_grant(
+        &mut self,
+        client: &str,
+        item_id: Uuid,
+        field: &str,
+        secret_action: SecretAction,
+        target_hwnd: Option<isize>,
+    ) -> bool {
         let now = Instant::now();
         self.grants.retain(|grant| grant.expires_at > now);
-        self.grants
-            .iter()
-            .any(|grant| grant.client == client && grant.item_id == item_id && grant.scope == scope)
+        self.grants.iter().any(|grant| {
+            grant.client == client
+                && grant.item_id == item_id
+                && grant.field == field
+                && grant.secret_action == secret_action
+                && grant.target_hwnd == target_hwnd
+                && grant.scope == AgentScope::SecretUse
+        })
     }
 
-    fn add_grant(&mut self, client: String, item_id: Uuid, scope: AgentScope, ttl_secs: u64) {
+    #[allow(clippy::too_many_arguments)]
+    fn add_grant(
+        &mut self,
+        client: String,
+        item_id: Uuid,
+        field: String,
+        secret_action: SecretAction,
+        target_hwnd: Option<isize>,
+        ttl_secs: u64,
+    ) {
         let now = Instant::now();
         self.grants.retain(|grant| grant.expires_at > now);
         self.grants.retain(|grant| {
-            !(grant.client == client && grant.item_id == item_id && grant.scope == scope)
+            !(grant.client == client
+                && grant.item_id == item_id
+                && grant.field == field
+                && grant.secret_action == secret_action
+                && grant.target_hwnd == target_hwnd)
         });
         self.grants.push(AgentGrant {
             client,
             item_id,
-            scope,
+            field,
+            secret_action,
+            target_hwnd,
+            scope: AgentScope::SecretUse,
             expires_at: now + Duration::from_secs(ttl_secs),
         });
     }
@@ -200,6 +246,8 @@ impl AppView {
         field_label: String,
         reason: Option<String>,
         scope: AgentScope,
+        secret_action: SecretAction,
+        target: Option<WindowTarget>,
         action: PendingAction,
         respond: mpsc::SyncSender<AppResponse>,
         cx: &mut Context<Self>,
@@ -216,12 +264,21 @@ impl AppView {
                 .map(|reason| reason.trim().chars().take(220).collect::<String>())
                 .filter(|reason| !reason.is_empty()),
             scope,
+            secret_action,
+            target,
             action,
             respond,
             created_at: Instant::now(),
             ttl_secs: APPROVAL_TTL_SECS,
         });
         cx.notify();
+    }
+
+    fn recent_target(&self) -> Option<WindowTarget> {
+        self.last_target
+            .as_ref()
+            .filter(|(_, captured_at)| captured_at.elapsed() < Duration::from_secs(300))
+            .map(|(target, _)| target.clone())
     }
 
     pub(crate) fn handle_ipc_request(&mut self, event: IncomingRequest, cx: &mut Context<Self>) {
@@ -244,7 +301,10 @@ impl AppView {
         {
             let response = error_response(
                 "agent_access_disabled",
-                "El acceso de agentes está desactivado en AgentVault Desktop.",
+                t(
+                    "El acceso de agentes está desactivado en AgentVault Desktop.",
+                    "Agent access is disabled in AgentVault Desktop.",
+                ),
             );
             self.reply_ipc(respond, &client_name, tool, None, response, "denied", cx);
             return;
@@ -257,7 +317,13 @@ impl AppView {
                 let response = if protocol_version == av_ipc::IPC_PROTOCOL_VERSION {
                     AppResponse::Hello { protocol_version }
                 } else {
-                    error_response("protocol_mismatch", "Versión de protocolo no soportada.")
+                    error_response(
+                        "protocol_mismatch",
+                        t(
+                            "Versión de protocolo no soportada.",
+                            "Unsupported protocol version.",
+                        ),
+                    )
                 };
                 self.reply_ipc(respond, &client_name, tool, None, response, "allowed", cx);
             }
@@ -339,7 +405,10 @@ impl AppView {
                     }
                 };
                 let Some(item) = session.item(id).cloned() else {
-                    let response = error_response("not_found", "Elemento no disponible.");
+                    let response = error_response(
+                        "not_found",
+                        t("Elemento no disponible.", "Item not available."),
+                    );
                     self.reply_ipc(respond, &client_name, tool, Some(id), response, "error", cx);
                     return;
                 };
@@ -354,7 +423,12 @@ impl AppView {
                     cx,
                 );
             }
-            AppRequest::UseSecret { id, field, reason } => {
+            AppRequest::UseSecret {
+                id,
+                field,
+                reason,
+                action,
+            } => {
                 let Some(session) = self.session.as_ref() else {
                     let response = locked_error();
                     self.reply_ipc(respond, &client_name, tool, None, response, "locked", cx);
@@ -369,47 +443,77 @@ impl AppView {
                     }
                 };
                 let Some(item) = session.item(id).cloned() else {
-                    let response = error_response("not_found", "Elemento no disponible.");
+                    let response = error_response(
+                        "not_found",
+                        t("Elemento no disponible.", "Item not available."),
+                    );
                     self.reply_ipc(respond, &client_name, tool, Some(id), response, "error", cx);
                     return;
                 };
                 let Some(value) = usable_secret_value(&item, &field, av_core::now_unix_secs())
                 else {
-                    let response = error_response("field_unavailable", "Campo no disponible.");
+                    let response = error_response(
+                        "field_unavailable",
+                        t("Campo no disponible.", "Field not available."),
+                    );
                     self.reply_ipc(respond, &client_name, tool, Some(id), response, "error", cx);
                     return;
                 };
-                if self.has_grant(&client_name, id, AgentScope::SecretUse) {
-                    self.copy_value(value, true, cx);
-                    let response = AppResponse::SecretUsed {
-                        id,
-                        field: field.clone(),
-                        action: "clipboard".to_string(),
-                        clipboard_clear_seconds: 20,
-                    };
-                    self.reply_ipc(
-                        respond,
-                        &client_name,
-                        tool,
-                        Some(id),
-                        response,
-                        "allowed",
-                        cx,
+
+                let target = if action == SecretAction::Type {
+                    typing::foreground_target().or_else(|| self.recent_target())
+                } else {
+                    None
+                };
+                if action == SecretAction::Type && target.is_none() {
+                    let response = error_response(
+                        "no_target_window",
+                        t(
+                            "No hay una ventana externa enfocada para insertar. Enfoca la aplicación de destino y reintenta, o solicita action=clipboard.",
+                            "No external window is focused for insertion. Focus the target application and retry, or request action=clipboard.",
+                        ),
                     );
+                    self.reply_ipc(respond, &client_name, tool, Some(id), response, "error", cx);
+                    return;
+                }
+                if let Some(target) = target.as_ref() {
+                    self.last_target = Some((target.clone(), Instant::now()));
+                }
+                let target_hwnd = target.as_ref().map(WindowTarget::key);
+                if self.has_grant(&client_name, id, &field, action, target_hwnd) {
+                    let response =
+                        self.execute_secret_action(id, &field, action, value, target.as_ref(), cx);
+                    let outcome = if matches!(response, AppResponse::Error(_)) {
+                        "error"
+                    } else {
+                        "allowed"
+                    };
+                    self.reply_ipc(respond, &client_name, tool, Some(id), response, outcome, cx);
                     return;
                 }
                 let item_title = item.title.clone();
                 let label = field_label(&field);
+                let tool_label = match action {
+                    SecretAction::Type => t(
+                        "Insertar secreto en la ventana",
+                        "Insert secret into window",
+                    ),
+                    SecretAction::Clipboard => {
+                        t("Copiar secreto al portapapeles", "Copy secret to clipboard")
+                    }
+                };
                 self.queue_approval(
                     client_name,
                     tool,
-                    "Copiar secreto al portapapeles",
+                    tool_label,
                     id,
                     item_title,
                     label,
                     reason,
                     AgentScope::SecretUse,
-                    PendingAction::CopySecret { id, field },
+                    action,
+                    target,
+                    PendingAction::UseSecret { id, field },
                     respond,
                     cx,
                 );
@@ -417,13 +521,52 @@ impl AppView {
         }
     }
 
-    pub(crate) fn approve_front_approval(&mut self, cx: &mut Context<Self>) {
+    fn execute_secret_action(
+        &mut self,
+        id: Uuid,
+        field: &str,
+        secret_action: SecretAction,
+        value: String,
+        target: Option<&WindowTarget>,
+        cx: &mut Context<Self>,
+    ) -> AppResponse {
+        match secret_action {
+            SecretAction::Type => match target {
+                Some(target) => match typing::type_text(target, &value) {
+                    Ok(()) => AppResponse::SecretUsed {
+                        id,
+                        field: field.to_string(),
+                        action: SecretAction::Type.as_str().to_string(),
+                        clipboard_clear_seconds: 0,
+                    },
+                    Err(message) => error_response("insert_failed", message),
+                },
+                None => error_response(
+                    "no_target_window",
+                    t(
+                        "No hay una ventana destino disponible para insertar.",
+                        "No target window is available for insertion.",
+                    ),
+                ),
+            },
+            SecretAction::Clipboard => {
+                self.copy_value(value, true, cx);
+                AppResponse::SecretUsed {
+                    id,
+                    field: field.to_string(),
+                    action: SecretAction::Clipboard.as_str().to_string(),
+                    clipboard_clear_seconds: 20,
+                }
+            }
+        }
+    }
+
+    pub(crate) fn approve_front_approval(&mut self, remember: bool, cx: &mut Context<Self>) {
         let Some(approval) = self.pending_approvals.pop_front() else {
             return;
         };
-        let mut copied_value: Option<String> = None;
         let response = match &approval.action {
-            PendingAction::CopySecret { id, field } => {
+            PendingAction::UseSecret { id, field } => {
                 let item = self
                     .session
                     .as_ref()
@@ -431,29 +574,33 @@ impl AppView {
                 match item
                     .and_then(|item| usable_secret_value(&item, field, av_core::now_unix_secs()))
                 {
-                    Some(value) => {
-                        copied_value = Some(value);
-                        AppResponse::SecretUsed {
-                            id: *id,
-                            field: field.clone(),
-                            action: "clipboard".to_string(),
-                            clipboard_clear_seconds: 20,
-                        }
-                    }
-                    None => error_response("field_unavailable", "Campo no disponible."),
+                    Some(value) => self.execute_secret_action(
+                        *id,
+                        field,
+                        approval.secret_action,
+                        value,
+                        approval.target.as_ref(),
+                        cx,
+                    ),
+                    None => error_response(
+                        "field_unavailable",
+                        t("Campo no disponible.", "Field not available."),
+                    ),
                 }
             }
         };
-        if let Some(value) = copied_value {
-            self.copy_value(value, true, cx);
-        }
 
         let allowed = !matches!(response, AppResponse::Error(_));
-        if allowed {
+        if allowed && remember {
+            let field = match &approval.action {
+                PendingAction::UseSecret { field, .. } => field.clone(),
+            };
             self.add_grant(
                 approval.client_name.clone(),
                 approval.item_id,
-                approval.scope,
+                field,
+                approval.secret_action,
+                approval.target.as_ref().map(WindowTarget::key),
                 approval.ttl_secs,
             );
         }
@@ -477,9 +624,13 @@ impl AppView {
             Some(approval.item_id),
             "denied",
         );
-        let _ = approval
-            .respond
-            .try_send(error_response("denied", "El usuario denegó la solicitud."));
+        let _ = approval.respond.try_send(error_response(
+            "denied",
+            t(
+                "El usuario denegó la solicitud.",
+                "The user denied the request.",
+            ),
+        ));
         cx.notify();
     }
 
@@ -495,7 +646,10 @@ impl AppView {
         );
         let _ = approval.respond.try_send(error_response(
             "expired",
-            "La solicitud de aprobación caducó.",
+            t(
+                "La solicitud de aprobación caducó.",
+                "The approval request expired.",
+            ),
         ));
         cx.notify();
     }
@@ -510,19 +664,27 @@ impl AppView {
             );
             let _ = approval.respond.try_send(error_response(
                 "locked",
-                "La bóveda se bloqueó antes de responder.",
+                t(
+                    "La bóveda se bloqueó antes de responder.",
+                    "The vault was locked before a response could be sent.",
+                ),
             ));
         }
         cx.notify();
     }
 
-    pub(crate) fn handle_approval_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn handle_approval_key(
+        &mut self,
+        key: &str,
+        secondary: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.pending_approvals.is_empty() {
             return false;
         }
         match key {
             "escape" => self.deny_front_approval(cx),
-            "enter" => self.approve_front_approval(cx),
+            "enter" => self.approve_front_approval(secondary, cx),
             _ => {}
         }
         true
@@ -530,6 +692,11 @@ impl AppView {
 
     pub(crate) fn on_tick(&mut self, cx: &mut Context<Self>) {
         self.clock_tick = self.clock_tick.wrapping_add(1);
+        if self.screen == super::Screen::Unlocked
+            && let Some(target) = typing::foreground_target()
+        {
+            self.last_target = Some((target, Instant::now()));
+        }
         let mut changed = false;
         while self.pending_approvals.front().is_some_and(|approval| {
             approval.created_at.elapsed() >= Duration::from_secs(approval.ttl_secs)
@@ -587,12 +754,22 @@ impl AppView {
             .ttl_secs
             .saturating_sub(approval.created_at.elapsed().as_secs());
 
+        let action_label = match approval.secret_action {
+            SecretAction::Type => t(
+                "Insertar en la ventana destino",
+                "Insert into the target window",
+            ),
+            SecretAction::Clipboard => t(
+                "Copiar al portapapeles (borrado a 20 s)",
+                "Copy to clipboard (cleared after 20 s)",
+            ),
+        };
         let card = div()
             .id("agent-approval-modal")
             .flex()
             .flex_col()
             .gap(px(18.0))
-            .w(px(490.0))
+            .w(px(560.0))
             .p(px(28.0))
             .rounded(px(24.0))
             .bg(theme::card_gradient())
@@ -631,7 +808,7 @@ impl AppView {
                                     .text_size(px(10.5))
                                     .font_weight(theme::WEIGHT_SEMIBOLD)
                                     .text_color(rgb(theme::VIOLET))
-                                    .child("SOLICITUD DE AGENTE"),
+                                    .child(t("SOLICITUD DE AGENTE", "AGENT REQUEST")),
                             )
                             .child(
                                 div()
@@ -652,18 +829,64 @@ impl AppView {
                     .bg(theme::alpha(0xFFFFFF, 0.035))
                     .border_1()
                     .border_color(theme::alpha(0xFFFFFF, 0.07))
-                    .child(approval_detail_row("Agente", approval.client_name.clone()))
-                    .child(approval_detail_row("Elemento", approval.item_title.clone()))
-                    .child(approval_detail_row("Campo", approval.field_label.clone()))
+                    .child(approval_detail_row(
+                        t("Agente", "Agent"),
+                        approval.client_name.clone(),
+                    ))
+                    .child(approval_detail_row(
+                        t("Elemento", "Item"),
+                        approval.item_title.clone(),
+                    ))
+                    .child(approval_detail_row(
+                        t("Campo", "Field"),
+                        approval.field_label.clone(),
+                    ))
+                    .child(approval_detail_row(
+                        t("Acción", "Action"),
+                        action_label.to_string(),
+                    ))
+                    .when(
+                        approval.secret_action == SecretAction::Type,
+                        |element| {
+                            element.child(approval_detail_row(
+                                t("Destino", "Target"),
+                                approval
+                                    .target
+                                    .as_ref()
+                                    .map(|target| target.title.clone())
+                                    .unwrap_or_else(|| {
+                                        t("Ventana no detectada", "Window not detected").to_string()
+                                    }),
+                            ))
+                        },
+                    )
                     .when(approval.reason.is_some(), |element| {
                         element.child(approval_detail_row(
-                            "Motivo",
+                            t("Motivo", "Reason"),
                             approval.reason.clone().unwrap_or_default(),
                         ))
                     })
                     .child(approval_detail_row(
-                        "Permiso",
-                        approval.scope.description().to_string(),
+                        t("Permiso", "Permission"),
+                        match approval.scope {
+                            AgentScope::VaultStatus => t(
+                                "Ver si la bóveda está disponible y desbloqueada.",
+                                "Check whether the vault is available and unlocked.",
+                            ),
+                            AgentScope::VaultSearch => t(
+                                "Buscar elementos por metadatos que no son secretos.",
+                                "Search items by non-secret metadata.",
+                            ),
+                            AgentScope::SecretUse => t(
+                                "Copiar o insertar un secreto en tu nombre sin mostrar su valor al agente.",
+                                "Copy or insert a secret on your behalf without showing its value to the agent.",
+                            ),
+                            AgentScope::VaultWrite => t(
+                                "Crear, editar o eliminar elementos.",
+                                "Create, edit or delete items.",
+                            ),
+                        }
+                        .to_string(),
                     )),
             )
             .child(
@@ -671,41 +894,61 @@ impl AppView {
                     .text_size(px(12.0))
                     .line_height(px(18.0))
                     .text_color(rgb(theme::MUTED))
-                    .child(format!(
-                        "Si permites, AgentVault copiará el valor al portapapeles y lo borrará a los 20 s. El agente solo recibe una confirmación: nunca ve el secreto. El permiso caduca en {} s; caduca en {} s.",
-                        approval.ttl_secs, remaining
-                    )),
+                    .child(match approval.secret_action {
+                        SecretAction::Type => t_fmt!(
+                            "Si permites, AgentVault enfocará la ventana destino e insertará el valor directamente, sin pasar por el portapapeles. El agente solo recibe una confirmación: nunca ve el secreto. Caduca en {} s.",
+                            "If you allow it, AgentVault will focus the target window and type the value directly, without using the clipboard. The agent only receives a confirmation and never sees the secret. Expires in {} s.",
+                            remaining
+                        ),
+                        SecretAction::Clipboard => t_fmt!(
+                            "Si permites, AgentVault copiará el valor al portapapeles y lo borrará a los 20 s. El agente solo recibe una confirmación: nunca ve el secreto. Caduca en {} s.",
+                            "If you allow it, AgentVault will copy the value to the clipboard and clear it after 20 s. The agent only receives a confirmation and never sees the secret. Expires in {} s.",
+                            remaining
+                        ),
+                    }),
             )
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(10.0))
+                    .flex_col()
+                    .gap(px(9.0))
                     .child(
                         div()
                             .text_size(px(11.0))
                             .text_color(rgb(theme::FAINT))
-                            .child("Esc deniega · Enter permite"),
+                            .child(t(
+                                "Esc deniega · Enter permite una vez · Ctrl+Enter permite 1 min solo para este agente, elemento, campo y ventana",
+                                "Esc denies · Enter allows once · Ctrl+Enter allows 1 min for this agent, item, field and window only",
+                            )),
                     )
                     .child(
                         div()
                             .flex()
                             .items_center()
+                            .justify_end()
                             .gap(px(9.0))
                             .child(components::ghost_button(
                                 "approval-deny",
-                                "Denegar",
+                                t("Denegar", "Deny"),
                                 cx.listener(|this, _, _, cx| this.deny_front_approval(cx)),
                             ))
+                            .child(components::ghost_button(
+                                "approval-once",
+                                t("Solo una vez", "Once only"),
+                                cx.listener(|this, _, _, cx| {
+                                    this.approve_front_approval(false, cx)
+                                }),
+                            ))
                             .child(
-                                div().w(px(168.0)).child(components::primary_button(
+                                div().w(px(188.0)).child(components::primary_button(
                                     "approval-allow",
-                                    "Permitir",
+                                    t("Permitir 1 min", "Allow 1 min"),
                                     Some("icons/check.svg"),
                                     true,
                                     false,
-                                    cx.listener(|this, _, _, cx| this.approve_front_approval(cx)),
+                                    cx.listener(|this, _, _, cx| {
+                                        this.approve_front_approval(true, cx)
+                                    }),
                                 )),
                             ),
                     ),
@@ -747,12 +990,12 @@ impl AppView {
                     _ => theme::MUTED,
                 };
                 let outcome_label = match entry.outcome.as_str() {
-                    "allowed" => "Permitido",
-                    "denied" => "Denegado",
-                    "pending" => "Pendiente",
-                    "expired" => "Caducado",
-                    "locked" => "Bóveda bloqueada",
-                    _ => "Error",
+                    "allowed" => t("Permitido", "Allowed"),
+                    "denied" => t("Denegado", "Denied"),
+                    "pending" => t("Pendiente", "Pending"),
+                    "expired" => t("Caducado", "Expired"),
+                    "locked" => t("Bóveda bloqueada", "Vault locked"),
+                    _ => t("Error", "Error"),
                 };
                 div()
                     .flex()
@@ -788,8 +1031,16 @@ impl AppView {
                                         entry.timestamp.format("%d/%m %H:%M:%S"),
                                         entry
                                             .item_id
-                                            .map(|id| format!("elemento {}", &id.to_string()[..8]))
-                                            .unwrap_or_else(|| "sin elemento".to_string()),
+                                            .map(|id| {
+                                                t_fmt!(
+                                                    "elemento {}",
+                                                    "item {}",
+                                                    &id.to_string()[..8]
+                                                )
+                                            })
+                                            .unwrap_or_else(|| {
+                                                t("sin elemento", "no item").to_string()
+                                            }),
                                     )),
                             ),
                     )
@@ -827,19 +1078,77 @@ impl AppView {
                             .text_size(px(14.0))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
                             .text_color(rgb(theme::TEXT_SOFT))
-                            .child("Todavía no hay actividad de agentes"),
+                            .child(t(
+                                "Todavía no hay actividad de agentes",
+                                "No agent activity yet",
+                            )),
                     )
                     .child(
                         div()
                             .text_size(px(12.0))
                             .text_color(rgb(theme::MUTED))
                             .child(
-                                "Cuando un agente conectado consulte o pida un secreto, aparecerá aquí.",
+                                t(
+                                    "Cuando un agente conectado consulte o pida un secreto, aparecerá aquí.",
+                                    "When a connected agent queries or requests a secret, it will show up here.",
+                                ),
                             ),
                     )
                     .into_any_element(),
             );
         }
+
+        let grant_rows: Vec<AnyElement> = self
+            .grants
+            .iter()
+            .filter(|grant| grant.expires_at > Instant::now())
+            .map(|grant| {
+                let remaining = grant
+                    .expires_at
+                    .saturating_duration_since(Instant::now())
+                    .as_secs();
+                let action = match grant.secret_action {
+                    SecretAction::Type => t("insertar", "insert"),
+                    SecretAction::Clipboard => t("portapapeles", "clipboard"),
+                };
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .px(px(14.0))
+                    .py(px(10.0))
+                    .rounded(px(12.0))
+                    .bg(theme::alpha(theme::VIOLET, 0.06))
+                    .border_1()
+                    .border_color(theme::alpha(theme::VIOLET, 0.16))
+                    .child(div().size(px(6.0)).rounded_full().bg(rgb(theme::VIOLET)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(px(12.0))
+                            .text_color(rgb(theme::TEXT))
+                            .child(format!(
+                                "{} · {} · {} ({})",
+                                grant.client,
+                                field_label(&grant.field),
+                                action,
+                                if grant.target_hwnd.is_some() {
+                                    t("ventana concreta", "specific window")
+                                } else {
+                                    t("sin ventana", "no window")
+                                }
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(rgb(theme::MINT))
+                            .child(format!("{remaining} s")),
+                    )
+                    .into_any_element()
+            })
+            .collect();
 
         div()
             .id("agents-view-scroll")
@@ -867,21 +1176,24 @@ impl AppView {
                                     .text_size(px(10.5))
                                     .font_weight(theme::WEIGHT_SEMIBOLD)
                                     .text_color(rgb(theme::VIOLET))
-                                    .child("AGENTES"),
+                                    .child(t("AGENTES", "AGENTS")),
                             )
                             .child(
                                 div()
                                     .text_size(px(24.0))
                                     .font_weight(theme::WEIGHT_SEMIBOLD)
                                     .text_color(rgb(theme::TEXT))
-                                    .child("Actividad de agentes"),
+                                    .child(t("Actividad de agentes", "Agent activity")),
                             )
                             .child(
                                 div()
                                     .text_size(px(12.5))
                                     .text_color(rgb(theme::MUTED))
                                     .child(
-                                        "Consulta qué ha pedido cada agente y controla los permisos temporales.",
+                                        t(
+                                            "Consulta qué ha pedido cada agente y controla los permisos temporales.",
+                                            "See what each agent has requested and manage temporary permissions.",
+                                        ),
                                     ),
                             ),
                     )
@@ -893,9 +1205,9 @@ impl AppView {
                             .child(components::ghost_button(
                                 "agents-refresh",
                                 if active_grants > 0 {
-                                    "Revocar permisos"
+                                    t("Revocar permisos", "Revoke permissions")
                                 } else {
-                                    "Sin permisos activos"
+                                    t("Sin permisos activos", "No active permissions")
                                 },
                                 cx.listener(|this, _, _, cx| this.revoke_all_grants(cx)),
                             )),
@@ -918,16 +1230,22 @@ impl AppView {
                                     .text_size(px(14.0))
                                     .font_weight(theme::WEIGHT_SEMIBOLD)
                                     .text_color(rgb(theme::TEXT))
-                                    .child("Acceso de agentes"),
+                                    .child(t("Acceso de agentes", "Agent access")),
                             )
                             .child(
                                 div()
                                     .text_size(px(12.0))
                                     .text_color(rgb(theme::MUTED))
                                     .child(if enabled {
-                                        "Activo · metadatos por defecto; los secretos requieren aprobación."
+                                        t(
+                                            "Activo · metadatos por defecto; los secretos requieren aprobación.",
+                                            "Enabled · metadata by default; secrets require approval.",
+                                        )
                                     } else {
-                                        "Desactivado · solo se responde al estado de la bóveda."
+                                        t(
+                                            "Desactivado · solo se responde al estado de la bóveda.",
+                                            "Disabled · only vault status is answered.",
+                                        )
                                     }),
                             ),
                     )
@@ -959,20 +1277,45 @@ impl AppView {
                                 rgb(theme::DANGER)
                             })
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_agent_access(cx)))
-                            .child(if enabled { "Desactivar" } else { "Activar" }),
+                            .child(if enabled {
+                                t("Desactivar", "Disable")
+                            } else {
+                                t("Activar", "Enable")
+                            }),
                     ),
             )
+            .when(!grant_rows.is_empty(), |element| {
+                element
+                    .child(components::section_label(t(
+                        "PERMISOS ACTIVOS · 1 MIN",
+                        "ACTIVE PERMISSIONS · 1 MIN",
+                    )))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.0))
+                            .children(grant_rows),
+                    )
+            })
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(components::section_label("HISTORIAL LOCAL"))
+                    .child(components::section_label(t(
+                        "HISTORIAL LOCAL",
+                        "LOCAL HISTORY",
+                    )))
                     .child(
                         div()
                             .text_size(px(11.0))
                             .text_color(rgb(theme::FAINT))
-                            .child(format!("{} registros", self.audit_log.len())),
+                            .child(t_fmt!(
+                                "{} registros",
+                                "{} records",
+                                self.audit_log.len()
+                            )),
                     ),
             )
             .child(

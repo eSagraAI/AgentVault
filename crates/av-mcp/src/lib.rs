@@ -17,7 +17,7 @@ use av_core::{
     HealthReport, ItemSummary, PassphraseOptions, PasswordOptions, generate_passphrase,
     generate_password, resolve_vault_path,
 };
-use av_ipc::{AppError, AppRequest, AppResponse, ItemDetail, transport::IpcClient};
+use av_ipc::{AppError, AppRequest, AppResponse, ItemDetail, SecretAction, transport::IpcClient};
 use rmcp::{
     ErrorData as McpError, Json, ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -146,6 +146,10 @@ pub struct UseSecretArgs {
     /// Optional short purpose shown to the user in the approval prompt.
     #[serde(default)]
     pub reason: Option<String>,
+    /// Delivery action: "type" (default, direct insertion into the previously
+    /// focused window) or "clipboard" (explicit fallback, clears after 20 s).
+    #[serde(default)]
+    pub action: Option<String>,
 }
 
 /// Output of the `generate_password` tool.
@@ -591,16 +595,29 @@ impl AgentVaultServer {
     /// secret value never leaves AgentVault Desktop.
     #[tool(
         name = "use_secret",
-        description = "Ask AgentVault Desktop to copy or insert one secret field (password, totp, key, body, number, cvv, private_key, passphrase, notes) into the user's clipboard after explicit time-limited approval. The tool returns only a confirmation; the agent never receives the secret value. Requires an unlocked desktop session."
+        description = "Ask AgentVault Desktop to insert one secret field directly into the previously focused window (default action=type), or to copy it to the clipboard with automatic clearing if action=clipboard is explicitly requested. Requires explicit time-limited user approval. The tool returns only a confirmation; the agent never receives the secret value. Requires an unlocked desktop session."
     )]
     pub async fn use_secret(
         &self,
         Parameters(args): Parameters<UseSecretArgs>,
     ) -> Result<Json<SecretUsedOutput>, McpError> {
+        let action = match args.action.as_deref() {
+            None | Some("type") => SecretAction::Type,
+            Some("clipboard") => SecretAction::Clipboard,
+            Some(other) => {
+                return Err(McpError::invalid_params(
+                    format!(
+                        "unsupported use_secret action '{other}' (expected 'type' or 'clipboard')"
+                    ),
+                    None,
+                ));
+            }
+        };
         let response = call_bridge_blocking(AppRequest::UseSecret {
             id: args.id,
             field: args.field,
             reason: args.reason,
+            action,
         })
         .await?;
         let AppResponse::SecretUsed {
@@ -620,9 +637,14 @@ impl AgentVaultServer {
             field,
             action: action.clone(),
             clipboard_clear_seconds,
-            message: format!(
-                "Aprobado por el usuario: el secreto se movió a {action} y se borrará a los {clipboard_clear_seconds} s. El agente no ha recibido el valor."
-            ),
+            message: if action == "type" {
+                "Aprobado por el usuario: el secreto se insertó directamente en la ventana destino. El agente no ha recibido el valor."
+                    .to_string()
+            } else {
+                format!(
+                    "Aprobado por el usuario: el secreto se movió al portapapeles y se borrará a los {clipboard_clear_seconds} s. El agente no ha recibido el valor."
+                )
+            },
         }))
     }
 

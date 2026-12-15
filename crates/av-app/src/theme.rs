@@ -127,23 +127,23 @@ pub fn kind_icon(kind: av_core::ItemKind) -> &'static str {
 pub fn kind_label(kind: av_core::ItemKind) -> &'static str {
     use av_core::ItemKind;
     match kind {
-        ItemKind::Login => "Inicio de sesión",
-        ItemKind::ApiKey => "Clave API",
-        ItemKind::SecureNote => "Nota segura",
-        ItemKind::CreditCard => "Tarjeta",
-        ItemKind::Identity => "Identidad",
-        ItemKind::SshKey => "Clave SSH",
+        ItemKind::Login => crate::i18n::t("Inicio de sesión", "Login"),
+        ItemKind::ApiKey => crate::i18n::t("Clave API", "API key"),
+        ItemKind::SecureNote => crate::i18n::t("Nota segura", "Secure note"),
+        ItemKind::CreditCard => crate::i18n::t("Tarjeta", "Card"),
+        ItemKind::Identity => crate::i18n::t("Identidad", "Identity"),
+        ItemKind::SshKey => crate::i18n::t("Clave SSH", "SSH key"),
     }
 }
 
 pub fn category_label(kind: av_core::ItemKind) -> &'static str {
     use av_core::ItemKind;
     match kind {
-        ItemKind::Login => "Accesos",
-        ItemKind::ApiKey => "Claves API",
-        ItemKind::SecureNote => "Notas",
-        ItemKind::CreditCard => "Tarjetas",
-        ItemKind::Identity => "Identidades",
+        ItemKind::Login => crate::i18n::t("Accesos", "Logins"),
+        ItemKind::ApiKey => crate::i18n::t("Claves API", "API keys"),
+        ItemKind::SecureNote => crate::i18n::t("Notas", "Notes"),
+        ItemKind::CreditCard => crate::i18n::t("Tarjetas", "Cards"),
+        ItemKind::Identity => crate::i18n::t("Identidades", "Identities"),
         ItemKind::SshKey => "SSH",
     }
 }

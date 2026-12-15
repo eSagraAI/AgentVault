@@ -1,8 +1,10 @@
 <div align="center">
-  <img src="assets/branding/agentvault-banner.png" alt="AgentVault — Tu bóveda. Para ti y para tus agentes." width="880">
+  <img src="assets/branding/agentvault-banner-es.png" alt="AgentVault — Tu bóveda. Para ti y para tus agentes." width="880">
 </div>
 
 # AgentVault
+
+**Español** · [English](README.en.md) · [简体中文](README.zh-CN.md)
 
 **Bóveda de contraseñas y secretos local-first, zero-knowledge y Agent-First.**
 Aplicación de escritorio nativa en **Rust + GPUI**, con un **servidor MCP local** para que tus agentes consulten la bóveda y pidan usar secretos **sin verlos nunca**.
@@ -38,15 +40,23 @@ Principios de diseño:
 | **Núcleo cifrado** (`av-core`) | Formato `.avault` v2 con **DEK aleatoria envuelta por KEK** (Argon2id 64 MiB/3/4), XChaCha20-Poly1305, AAD vinculada a cabecera y clave envuelta, escritura atómica, CRUD, cambio de contraseña maestra sin re-cifrar la bóveda, `SecretString` redactado y zeroize. |
 | **Herramientas** (`av-core`) | Generador de contraseñas CSPRNG, generador de passphrases con wordlist BIP-39 embebida, TOTP RFC 6238 (SHA-1/256/512), informe de salud local, import/export JSON/CSV, Bitwarden JSON/CSV y 1Password CSV. |
 | **Protocolo local** (`av-ipc`) | Contrato newline-delimited JSON, handshake, scopes (`vault_status`, `vault_search`, `secret_use`, `vault_write`), transporte local (named pipe en Windows / Unix socket) y DTOs que **nunca incluyen secretos**. |
-| **MCP local** (`av-mcp`) | Servidor stdio sobre `rmcp 3.14`. Herramientas: `vault_status`, `search_items`, `list_items`, `get_item` (siempre redactado), `use_secret` (aprobación + portapapeles, sin valor), `vault_health`, `generate_password`, `generate_passphrase`. |
-| **Desktop** (`av-app`) | Onboarding/desbloqueo, Resumen con salud local, búsqueda/filtros, detalle con revelado solo para el usuario, favorito, edición/borrado con confirmación, alta de los 6 tipos, TOTP con cuenta atrás, **generador** (contraseñas y frases), **command palette (Ctrl+K)**, **Ajustes** con cambio de contraseña maestra, modal de **aprobación de agentes** y pantalla **Actividad de agentes** con historial, grants y toggle de acceso. |
+| **MCP local** (`av-mcp`) | Servidor stdio sobre `rmcp 3.14`. Herramientas: `vault_status`, `search_items`, `list_items`, `get_item` (siempre redactado), `use_secret` (aprobación + inserción directa o portapapeles, sin valor), `vault_health`, `generate_password`, `generate_passphrase`. |
+| **Desktop** (`av-app`) | Onboarding/desbloqueo, Resumen con salud local, búsqueda/filtros, detalle con revelado solo para el usuario, favorito, edición/borrado con confirmación, alta de los 6 tipos, TOTP con cuenta atrás, **generador** (contraseñas y frases), **command palette (Ctrl+K)**, **Ajustes** con cambio de contraseña maestra, modal de **aprobación de agentes** con permisos acotados, pantalla **Actividad de agentes** con historial y grants, e **interfaz en español e inglés** detectada automáticamente por el idioma del sistema (con selector manual en la barra lateral). |
 | **CLI** (`av-cli`) | Binario `av`: `status`, `lock`, `generate`, `doctor`, `mcp-config`, `import`, `export`, `change-password`. Sin contraseñas por argumento. |
 | **Automatización local** (`xtask`) | `cargo xtask ci` (fmt + clippy + tests), perfiles `dev` y `release`, hooks opcionales. Sin GitHub Actions. |
 | **Documentación** | README, seguridad, MCP, contribución, changelog, licencia y plantillas de issue/PR. |
 
-Pendiente para próximas versiones: import 1PUX, asistente de mapeo CSV en UI, papelera con TTL, auto-bloqueo configurable, preferencias de tema/movimiento, accesibilidad nativa, tests de UI, keychain del SO, empaquetado de escritorio y sync opcional.
+Hoja de ruta posterior a `0.1.0`: import 1PUX, asistente de mapeo CSV en UI, papelera con TTL, auto-bloqueo configurable, preferencias de tema/movimiento, accesibilidad nativa, tests de UI, keychain del SO, inserción directa en macOS/Linux y sync opcional zero-knowledge mediante **relay local privado** o **Cloudflare Tunnel** (el servidor solo almacena blobs cifrados; nunca claves ni secretos en claro).
 
 ---
+
+## Instalación (release `0.1.0`)
+
+- **Windows (instalador por usuario, sin admin)**: `AgentVault-Setup-0.1.0.exe`. Instala `agentvault.exe`, `agentvault-mcp.exe` y `av.exe` en `%LOCALAPPDATA%\Programs\AgentVault`, con accesos directos y desinstalador. Generado con NSIS.
+- **Windows portable**: `AgentVault-0.1.0-windows-x64.zip` para ejecutar los `.exe` directamente sin instalar.
+- **Linux x64**: `AgentVault-0.1.0-linux-x64.tar.gz` con `agentvault`, `agentvault-mcp` y `av` (compilado en Debian bookworm, glibc). Para la GUI instala las dependencias nativas de GPUI (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); también puedes compilar desde código con `cargo xtask release`.
+- **Integridad**: todos los artefactos publicados van acompañados de `SHA256SUMS.txt`.
+- El proyecto no usa firmas de código ni auditorías externas: SmartScreen puede mostrar un aviso al abrir el `.exe`; el código es abierto y verificable.
 
 ## Inicio rápido
 
@@ -74,6 +84,10 @@ cargo xtask mcp       # ejecuta el servidor MCP por stdio
 cargo xtask ci        # CI local: fmt-check + clippy -D warnings + tests
 cargo xtask help      # lista todos los comandos
 ```
+
+### Idioma de la interfaz
+
+La app detecta el idioma del sistema al arrancar (`es` / `en`; para cualquier otro idioma usa inglés). Puedes forzarlo con la variable de entorno `AGENTVAULT_LANG=es` o `AGENTVAULT_LANG=en`, o cambiarlo en caliente con el botón de idioma de la barra lateral / rail compacto.
 
 Binarios resultantes en `target/debug/` (o `target/release/`):
 
@@ -131,9 +145,10 @@ El binario `agentvault-mcp` habla MCP por stdio y se conecta a AgentVault Deskto
 Garantías del puente:
 
 - `search_items` / `list_items` / `get_item` / `vault_health` solo devuelven metadatos y agregados; **los campos secretos de `get_item` siempre valen `null`**.
-- `use_secret` solicita copiar (o en el futuro insertar) un campo concreto al portapapeles del usuario. La app muestra un modal con agente, elemento, campo y motivo; si apruebas, copia el valor, lo borra a los 20 s y responde al agente solo con `{ id, field, action, clipboard_clear_seconds }`.
-- `totp` se usa pidiendo `use_secret` con `field: "totp"`; el código actual se copia sin viajar al agente.
-- Los grants temporales (60 s) se revocan al bloquear la bóveda o desde **Actividad de agentes**.
+- `use_secret` pide a la app **insertar directamente** un campo (por defecto `action: "type"`) en la última ventana externa enfocada, sin pasar por el portapapeles. La app muestra un modal con agente, elemento, campo, motivo y ventana destino; si apruebas, enfoca la ventana, escribe el valor con eventos Unicode y responde al agente solo con `{ id, field, action, clipboard_clear_seconds }`.
+- `action: "clipboard"` sigue disponible como alternativa explícita: copia el valor y lo borra a los 20 s. La inserción directa está implementada en Windows (`SendInput`); en otros sistemas devuelve un error claro y el usuario puede aprobar explícitamente el portapapeles.
+- `totp` se usa pidiendo `use_secret` con `field: "totp"`; el código actual se inserta/copia sin viajar al agente.
+- Los grants temporales duran 60 s y están acotados a **agente + elemento + campo + acción + ventana destino**. Se revocan al bloquear la bóveda o desde **Actividad de agentes**. En el modal, `Enter` permite una sola vez y `Ctrl+Enter` concede el permiso de 1 min; también hay botones para ambas opciones.
 - Todo queda registrado en `vault.audit.jsonl` (timestamp, cliente, tool, item id, resultado; nunca valores secretos).
 
 El contrato completo está en [`docs/MCP.md`](docs/MCP.md).
@@ -155,7 +170,9 @@ Detalle operativo en [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ```text
 AgentVault/
-├── README.md
+├── README.md                  # español
+├── README.en.md               # English
+├── README.zh-CN.md            # 简体中文
 ├── CONTRIBUTING.md
 ├── CHANGELOG.md
 ├── LICENSE                    # MIT
@@ -175,6 +192,7 @@ AgentVault/
 ├── docs/
 │   ├── SECURITY.md
 │   └── MCP.md
+├── packaging/                  # instalador NSIS por usuario y manifiestos winget
 ├── scripts/                   # entrypoints locales (sh + PowerShell)
 ├── .githooks/                 # pre-commit y pre-push locales (opt-in)
 └── .github/                   # plantillas de issues y PR (sin workflows)
@@ -187,6 +205,7 @@ AgentVault/
 - [`docs/SECURITY.md`](docs/SECURITY.md) — modelo de amenazas y especificación criptográfica.
 - [`docs/MCP.md`](docs/MCP.md) — integración de agentes, herramientas y permisos.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — flujo de ramas, CI local y guía de contribución.
+- [`README.en.md`](README.en.md) / [`README.zh-CN.md`](README.zh-CN.md) — ediciones del README en inglés y chino simplificado.
 - [`CHANGELOG.md`](CHANGELOG.md) — historial de cambios.
 - [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — fuentes, wordlist BIP-39 y licencias.
 - [`LICENSE`](LICENSE) — licencia MIT.
@@ -198,3 +217,7 @@ AgentVault/
 Consulta [`docs/SECURITY.md`](docs/SECURITY.md). Resumen: cifrado autenticado, KDF memory-hard, DEK envuelta por KEK, secretos zeroizados, escrituras atómicas, nunca en logs y agentes que **no pueden recibir secretos**: solo pedir `use_secret` con aprobación humana y TTL. La arquitectura, el plan de desarrollo y las decisiones internas se mantienen fuera del repositorio público para no exponer documentación operativa; el código y las guías de seguridad/MCP/contribución son públicos.
 
 **Licencia MIT** (`LICENSE`). Proyecto gratuito y open source: las contribuciones, issues y mejoras son bienvenidas. No hay firmas de código ni auditorías externas planificadas; la seguridad se documenta y se valida en local con tests y revisión comunitaria.
+
+### Sync (diseño previsto)
+
+El sync será opcional y zero-knowledge: AgentVault sincronizará únicamente el archivo `.avault` cifrado (y blobs de adjuntos cifrados) contra un **relay local privado** o un **Cloudflare Tunnel** que apunte a ese relay. El relay nunca recibe la contraseña maestra ni claves; solo almacena ciphertext y metadatos mínimos de versión/etag para resolver conflictos.

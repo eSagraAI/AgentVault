@@ -1,0 +1,26 @@
+PackageIdentifier: eSagraAI.AgentVault
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: AgentVault contributors
+PublisherUrl: https://github.com/eSagraAI/AgentVault
+PublisherSupportUrl: https://github.com/eSagraAI/AgentVault/issues
+Author: eSagraAI and contributors
+PackageName: AgentVault
+PackageUrl: https://github.com/eSagraAI/AgentVault
+License: MIT
+LicenseUrl: https://github.com/eSagraAI/AgentVault/blob/main/LICENSE
+Copyright: Copyright (c) AgentVault contributors
+ShortDescription: Local-first, zero-knowledge password and secrets vault with a local MCP server for agents.
+Description: AgentVault is a native Rust + GPUI desktop password manager that keeps secrets encrypted locally and exposes a local MCP bridge so agents can query metadata and request secret insertion with explicit human approval. Agents never receive secret values.
+Moniker: agentvault
+Tags:
+  - password-manager
+  - secrets
+  - mcp
+  - gpui
+  - rust
+  - local-first
+  - zero-knowledge
+ReleaseNotesUrl: https://github.com/eSagraAI/AgentVault/releases/tag/v0.1.0
+ManifestType: defaultLocale
+ManifestVersion: 1.4.0

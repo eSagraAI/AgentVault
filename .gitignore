@@ -1,6 +1,9 @@
-# Build output
+# Build output and release staging
 /target/
 **/target/
+/dist/
+/.tools/
+/target-linux/
 
 # Local vault data and secrets (never commit)
 *.avault

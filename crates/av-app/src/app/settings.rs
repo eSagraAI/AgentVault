@@ -9,7 +9,7 @@ use gpui::{
 use zeroize::{Zeroize, Zeroizing};
 
 use super::{AppView, components, password_strength};
-use crate::theme;
+use crate::{i18n::t, t_fmt, theme};
 
 #[derive(Default)]
 pub(crate) struct ChangePasswordState {
@@ -126,34 +126,55 @@ impl AppView {
             return;
         }
         if state.current.is_empty() {
-            state.error = Some("Introduce tu contraseña maestra actual.".to_string());
+            state.error = Some(
+                t(
+                    "Introduce tu contraseña maestra actual.",
+                    "Enter your current master password.",
+                )
+                .to_string(),
+            );
             state.active = 0;
             cx.notify();
             return;
         }
         if state.new.chars().count() < 8 {
-            state.error = Some("La nueva contraseña debe tener al menos 8 caracteres.".to_string());
+            state.error = Some(
+                t(
+                    "La nueva contraseña debe tener al menos 8 caracteres.",
+                    "The new password must be at least 8 characters long.",
+                )
+                .to_string(),
+            );
             state.active = 1;
             cx.notify();
             return;
         }
         if state.new != state.confirm {
-            state.error = Some("Las contraseñas nuevas no coinciden.".to_string());
+            state.error = Some(
+                t(
+                    "Las contraseñas nuevas no coinciden.",
+                    "The new passwords do not match.",
+                )
+                .to_string(),
+            );
             state.active = 2;
             cx.notify();
             return;
         }
         if password_strength(&state.new).score < 2 {
             state.error = Some(
-                "Elige una contraseña más fuerte: mezcla mayúsculas, números y símbolos."
-                    .to_string(),
+                t(
+                    "Elige una contraseña más fuerte: mezcla mayúsculas, números y símbolos.",
+                    "Choose a stronger password: mix uppercase, numbers and symbols.",
+                )
+                .to_string(),
             );
             state.active = 1;
             cx.notify();
             return;
         }
         let Some(mut session) = self.session.take() else {
-            state.error = Some("La bóveda está bloqueada.".to_string());
+            state.error = Some(t("La bóveda está bloqueada.", "The vault is locked.").to_string());
             cx.notify();
             return;
         };
@@ -184,9 +205,11 @@ impl AppView {
                     state.confirm.clear();
                     if let Err(err) = result {
                         state.error = Some(match err {
-                            av_core::VaultError::InvalidPassword => {
-                                "La contraseña maestra actual no es correcta.".to_string()
-                            }
+                            av_core::VaultError::InvalidPassword => t(
+                                "La contraseña maestra actual no es correcta.",
+                                "The current master password is incorrect.",
+                            )
+                            .to_string(),
                             av_core::VaultError::InvalidInput(message) => message,
                             other => other.to_string(),
                         });
@@ -194,7 +217,13 @@ impl AppView {
                 }
                 if success {
                     app.change_password = None;
-                    app.show_toast("Contraseña maestra actualizada.", cx);
+                    app.show_toast(
+                        t(
+                            "Contraseña maestra actualizada.",
+                            "Master password updated.",
+                        ),
+                        cx,
+                    );
                 }
                 cx.notify();
             })
@@ -209,22 +238,28 @@ impl AppView {
         };
         let fields = [
             (
-                "CONTRASEÑA ACTUAL",
+                t("CONTRASEÑA ACTUAL", "CURRENT PASSWORD"),
                 "change-current",
                 &state.current,
-                "Tu contraseña maestra actual",
+                t(
+                    "Tu contraseña maestra actual",
+                    "Your current master password",
+                ),
             ),
             (
-                "NUEVA CONTRASEÑA",
+                t("NUEVA CONTRASEÑA", "NEW PASSWORD"),
                 "change-new",
                 &state.new,
-                "Mínimo 8 caracteres; mejor 12 o más",
+                t(
+                    "Mínimo 8 caracteres; mejor 12 o más",
+                    "At least 8 characters; 12+ is better",
+                ),
             ),
             (
-                "REPETIR NUEVA CONTRASEÑA",
+                t("REPETIR NUEVA CONTRASEÑA", "REPEAT NEW PASSWORD"),
                 "change-confirm",
                 &state.confirm,
-                "Repite la nueva contraseña",
+                t("Repite la nueva contraseña", "Repeat the new password"),
             ),
         ];
         let field_count = fields.len();
@@ -305,13 +340,19 @@ impl AppView {
                                             .text_size(px(19.0))
                                             .font_weight(theme::WEIGHT_SEMIBOLD)
                                             .text_color(rgb(theme::TEXT))
-                                            .child("Cambiar contraseña maestra"),
+                                            .child(t(
+                                                "Cambiar contraseña maestra",
+                                                "Change master password",
+                                            )),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(12.0))
                                             .text_color(rgb(theme::MUTED))
-                                            .child("La clave de datos se vuelve a envolver sin re-cifrar la bóveda."),
+                                            .child(t(
+                                                "La clave de datos se vuelve a envolver sin re-cifrar la bóveda.",
+                                                "The data key is re-wrapped without re-encrypting the vault.",
+                                            )),
                                     ),
                             ),
                     )
@@ -416,8 +457,9 @@ impl AppView {
                         div()
                             .text_size(px(11.0))
                             .text_color(rgb(theme::FAINT))
-                            .child(format!(
+                            .child(t_fmt!(
                                 "{} de 3 campos · Esc para cerrar",
+                                "{} of 3 fields · Esc to close",
                                 (state.active + 1).min(field_count)
                             )),
                     )
@@ -427,13 +469,13 @@ impl AppView {
                             .items_center()
                             .gap(px(9.0))
                             .child(components::ghost_button(
-                                "change-cancel",
-                                "Cancelar",
+                        "change-cancel",
+                        t("Cancelar", "Cancel"),
                                 cx.listener(|this, _, _, cx| this.close_change_password(cx)),
                             ))
                             .child(div().w(px(222.0)).child(components::primary_button(
-                                "change-submit",
-                                "Actualizar contraseña",
+                        "change-submit",
+                        t("Actualizar contraseña", "Update password"),
                                 Some("icons/shield.svg"),
                                 !state.busy && !state.new.is_empty() && !state.current.is_empty(),
                                 state.busy,

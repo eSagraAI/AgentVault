@@ -70,6 +70,27 @@ pub mod secret_fields {
     pub const NOTES: &str = "notes";
 }
 
+/// How the desktop app should deliver a secret on the agent's behalf.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretAction {
+    /// Type the secret directly into the previously focused window.
+    #[default]
+    Type,
+    /// Copy the secret to the clipboard with automatic clearing.
+    Clipboard,
+}
+
+impl SecretAction {
+    /// Stable machine-readable name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Type => "type",
+            Self::Clipboard => "clipboard",
+        }
+    }
+}
+
 /// Client handshake information sent on connection start.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ClientHello {
@@ -494,6 +515,9 @@ pub enum AppRequest {
         field: String,
         /// Optional short purpose shown in the approval prompt.
         reason: Option<String>,
+        /// Delivery action requested by the client. Defaults to direct typing.
+        #[serde(default)]
+        action: SecretAction,
     },
     /// Aggregate health metrics; never exposes secrets.
     VaultHealth,
@@ -656,6 +680,13 @@ mod tests {
                 id: "00000000-0000-0000-0000-000000000001".to_string(),
                 field: "password".to_string(),
                 reason: Some("iniciar sesión en GitHub".to_string()),
+                action: SecretAction::Type,
+            },
+            AppRequest::UseSecret {
+                id: "00000000-0000-0000-0000-000000000001".to_string(),
+                field: "totp".to_string(),
+                reason: None,
+                action: SecretAction::Clipboard,
             },
             AppRequest::Lock,
             AppRequest::VaultHealth,

@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use super::{AppView, Field, components, password_strength};
-use crate::theme;
+use crate::{i18n::t, theme};
 
 impl AppView {
     pub(super) fn render_auth(&self, onboarding: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -99,8 +99,16 @@ impl AppView {
                             .text_size(px(62.0))
                             .font_weight(theme::WEIGHT_BOLD)
                             .line_height(px(66.0))
-                            .child(div().text_color(rgb(theme::TEXT)).child("Tus secretos,"))
-                            .child(div().text_color(rgb(theme::MINT)).child("en calma.")),
+                            .child(
+                                div()
+                                    .text_color(rgb(theme::TEXT))
+                                    .child(t("Tus secretos,", "Your secrets,")),
+                            )
+                            .child(
+                                div()
+                                    .text_color(rgb(theme::MINT))
+                                    .child(t("en calma.", "at peace.")),
+                            ),
                     )
                     .child(
                         div()
@@ -108,9 +116,10 @@ impl AppView {
                             .text_size(px(17.0))
                             .line_height(px(29.0))
                             .text_color(rgb(theme::TEXT_SOFT))
-                            .child(
+                            .child(t(
                                 "Contraseñas, claves y notas cifradas en tu equipo. Tus agentes solo ven lo que tú autorizas.",
-                            ),
+                                "Passwords, keys and notes encrypted on your device. Your agents only see what you allow.",
+                            )),
                     )
                     .child(
                         div()
@@ -149,15 +158,19 @@ impl AppView {
                                     .text_size(px(13.0))
                                             .font_weight(theme::WEIGHT_SEMIBOLD)
                                             .text_color(rgb(theme::TEXT))
-                                            .child("Elige una contraseña que recuerdes."),
+                                            .child(t(
+                                                "Elige una contraseña que recuerdes.",
+                                                "Choose a password you can remember.",
+                                            )),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(12.0))
                                             .text_color(rgb(theme::MUTED))
-                                            .child(
+                                            .child(t(
                                                 "Si la olvidas, nadie puede recuperar tu bóveda.",
-                                            ),
+                                                "If you forget it, nobody can recover your vault.",
+                                            )),
                                     ),
                             ),
                     ),
@@ -191,13 +204,19 @@ impl AppView {
 
         let (title, subtitle) = if onboarding {
             (
-                "Crea tu bóveda",
-                "Elige una contraseña maestra. Se cifra en tu dispositivo antes de guardarse.",
+                t("Crea tu bóveda", "Create your vault"),
+                t(
+                    "Elige una contraseña maestra. Se cifra en tu dispositivo antes de guardarse.",
+                    "Choose a master password. It is encrypted on your device before being saved.",
+                ),
             )
         } else {
             (
-                "Bienvenido de nuevo",
-                "Introduce tu contraseña maestra para abrir la bóveda.",
+                t("Bienvenido de nuevo", "Welcome back"),
+                t(
+                    "Introduce tu contraseña maestra para abrir la bóveda.",
+                    "Enter your master password to open the vault.",
+                ),
             )
         };
 
@@ -214,11 +233,15 @@ impl AppView {
             Some("•".repeat(self.confirm_password.chars().count()))
         };
 
-        let mut field_column = div()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(components::field_label("CONTRASEÑA MAESTRA"));
+        let mut field_column =
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(components::field_label(t(
+                    "CONTRASEÑA MAESTRA",
+                    "MASTER PASSWORD",
+                )));
 
         let master_display: AnyElement = match master_value {
             Some(text) => div()
@@ -230,7 +253,10 @@ impl AppView {
             None => div()
                 .text_size(px(14.0))
                 .text_color(rgb(theme::FAINT))
-                .child("Introduce tu contraseña maestra")
+                .child(t(
+                    "Introduce tu contraseña maestra",
+                    "Enter your master password",
+                ))
                 .into_any_element(),
         };
 
@@ -291,17 +317,19 @@ impl AppView {
                 None => div()
                     .text_size(px(14.0))
                     .text_color(rgb(theme::FAINT))
-                    .child("Repite tu contraseña maestra")
+                    .child(t(
+                        "Repite tu contraseña maestra",
+                        "Repeat your master password",
+                    ))
                     .into_any_element(),
             };
 
             field_column =
                 field_column
-                    .child(
-                        div()
-                            .mt(px(4.0))
-                            .child(components::field_label("CONFIRMAR CONTRASEÑA")),
-                    )
+                    .child(div().mt(px(4.0)).child(components::field_label(t(
+                        "CONFIRMAR CONTRASEÑA",
+                        "CONFIRM PASSWORD",
+                    ))))
                     .child(
                         components::input_shell(confirm_active, self.error.is_some())
                             .id("confirm-password-input")
@@ -365,7 +393,10 @@ impl AppView {
                             .text_size(px(11.5))
                             .line_height(px(17.0))
                             .text_color(rgb(theme::MUTED))
-                            .child("Mínimo 8 caracteres. Mejor 12 o más, con variedad."),
+                            .child(t(
+                                "Mínimo 8 caracteres. Mejor 12 o más, con variedad.",
+                                "At least 8 characters. 12+ with variety is better.",
+                            )),
                     );
         }
 
@@ -450,14 +481,14 @@ impl AppView {
             .child({
                 let label = if self.busy {
                     if onboarding {
-                        "Creando bóveda…"
+                        t("Creando bóveda…", "Creating vault…")
                     } else {
-                        "Descifrando…"
+                        t("Descifrando…", "Decrypting…")
                     }
                 } else if onboarding {
-                    "Crear bóveda"
+                    t("Crear bóveda", "Create vault")
                 } else {
-                    "Desbloquear bóveda"
+                    t("Desbloquear bóveda", "Unlock vault")
                 };
                 let enabled = if onboarding {
                     !self.password.is_empty() && !self.confirm_password.is_empty()
@@ -495,7 +526,10 @@ impl AppView {
                             .text_size(px(11.5))
                             .line_height(px(18.0))
                             .text_color(rgb(theme::MUTED))
-                            .child("Argon2id + XChaCha20-Poly1305. Cifrado en tu dispositivo."),
+                            .child(t(
+                                "Argon2id + XChaCha20-Poly1305. Cifrado en tu dispositivo.",
+                                "Argon2id + XChaCha20-Poly1305. Encrypted on your device.",
+                            )),
                     ),
             )
             .with_animation(

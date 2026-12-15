@@ -7,7 +7,7 @@ use gpui::{
 };
 
 use super::{AppView, Field, ModalPurpose, components};
-use crate::theme;
+use crate::{i18n::t, t_fmt, theme};
 
 impl AppView {
     pub(super) fn render_modal(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -20,10 +20,13 @@ impl AppView {
         let card_pad = if self.short_layout() { 22.0 } else { 28.0 };
 
         let title_field = modal_field(
-            "TÍTULO",
+            t("TÍTULO", "TITLE"),
             SharedString::from("modal-title"),
             &modal.title,
-            "Ej. GitHub, correo del trabajo…",
+            t(
+                "Ej. GitHub, correo del trabajo…",
+                "e.g. GitHub, work email…",
+            ),
             Field::ModalTitle,
             self.active_field == Some(Field::ModalTitle),
             false,
@@ -99,7 +102,7 @@ impl AppView {
                     .flex()
                     .flex_col()
                     .gap(px(8.0))
-                    .child(components::field_label("TIPO"))
+                    .child(components::field_label(t("TIPO", "TYPE")))
                     .child(div().flex().flex_wrap().gap(px(6.0)).children(chips)),
             )
         } else {
@@ -153,10 +156,13 @@ impl AppView {
             .collect();
 
         let tags_field = modal_field(
-            "ETIQUETAS (OPCIONAL, SEPARADAS POR COMAS)",
+            t(
+                "ETIQUETAS (OPCIONAL, SEPARADAS POR COMAS)",
+                "TAGS (OPTIONAL, COMMA-SEPARATED)",
+            ),
             SharedString::from("modal-tags"),
             &modal.tags,
-            "trabajo, personal",
+            t("trabajo, personal", "work, personal"),
             Field::ModalTags,
             self.active_field == Some(Field::ModalTags),
             false,
@@ -168,10 +174,10 @@ impl AppView {
             cx,
         );
         let notes_field = modal_field(
-            "NOTAS (OPCIONAL)",
+            t("NOTAS (OPCIONAL)", "NOTES (OPTIONAL)"),
             SharedString::from("modal-notes"),
             &modal.notes,
-            "Notas cifradas opcionales…",
+            t("Notas cifradas opcionales…", "Optional encrypted notes…"),
             Field::ModalNotes,
             self.active_field == Some(Field::ModalNotes),
             false,
@@ -210,16 +216,22 @@ impl AppView {
         });
 
         let header_title = match modal.purpose {
-            ModalPurpose::Create => "Nuevo elemento",
-            ModalPurpose::Edit(_) => "Editar elemento",
+            ModalPurpose::Create => t("Nuevo elemento", "New item"),
+            ModalPurpose::Edit(_) => t("Editar elemento", "Edit item"),
         };
         let header_subtitle = match modal.purpose {
-            ModalPurpose::Create => "Se cifrará en tu bóveda al guardar.",
-            ModalPurpose::Edit(_) => "Los cambios se cifrarán al guardar.",
+            ModalPurpose::Create => t(
+                "Se cifrará en tu bóveda al guardar.",
+                "It will be encrypted in your vault when saved.",
+            ),
+            ModalPurpose::Edit(_) => t(
+                "Los cambios se cifrarán al guardar.",
+                "Changes will be encrypted when saved.",
+            ),
         };
         let save_label = match modal.purpose {
-            ModalPurpose::Create => "Guardar",
-            ModalPurpose::Edit(_) => "Guardar cambios",
+            ModalPurpose::Create => t("Guardar", "Save"),
+            ModalPurpose::Edit(_) => t("Guardar cambios", "Save changes"),
         };
 
         let body_max = (self.viewport_height - 330.0).max(220.0);
@@ -309,7 +321,7 @@ impl AppView {
                             .text_color(rgb(theme::FAINT))
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .child("Ctrl+Enter para guardar"),
+                            .child(t("Ctrl+Enter para guardar", "Ctrl+Enter to save")),
                     )
                     .child(
                         div()
@@ -319,7 +331,7 @@ impl AppView {
                             .gap(px(10.0))
                             .child(components::ghost_button(
                                 "modal-cancel",
-                                "Cancelar",
+                                t("Cancelar", "Cancel"),
                                 cx.listener(|this, _, _, cx| this.close_modal(cx)),
                             ))
                             .child(div().w(px(184.0)).child(components::primary_button(
@@ -402,7 +414,7 @@ impl AppView {
                             .text_size(px(19.0))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
                             .text_color(rgb(theme::TEXT))
-                            .child("Eliminar elemento"),
+                            .child(t("Eliminar elemento", "Delete item")),
                     ),
             )
             .child(
@@ -410,8 +422,10 @@ impl AppView {
                     .text_size(px(13.0))
                     .line_height(px(20.0))
                     .text_color(rgb(theme::TEXT_SOFT))
-                    .child(format!(
-                        "Se eliminará «{title}» de la bóveda de forma permanente. Esta acción no se puede deshacer."
+                    .child(t_fmt!(
+                        "Se eliminará «{}» de la bóveda de forma permanente. Esta acción no se puede deshacer.",
+                        "“{}” will be permanently removed from the vault. This action cannot be undone.",
+                        title
                     )),
             )
             .child(
@@ -422,7 +436,7 @@ impl AppView {
                     .gap(px(10.0))
                     .child(components::ghost_button(
                         "delete-cancel",
-                        "Cancelar",
+                        t("Cancelar", "Cancel"),
                         cx.listener(|this, _, _, cx| this.cancel_delete(cx)),
                     ))
                     .child(
@@ -442,7 +456,7 @@ impl AppView {
                             .hover(|style| style.opacity(0.92))
                             .active(|style| style.opacity(0.82))
                             .on_click(cx.listener(|this, _, _, cx| this.confirm_delete(cx)))
-                            .child("Eliminar"),
+                            .child(t("Eliminar", "Delete")),
                     ),
             )
             .with_animation(
@@ -496,7 +510,11 @@ fn generate_button(index: usize, cx: &mut Context<AppView>) -> AnyElement {
                 }
                 Err(err) => {
                     if let Some(modal) = this.modal.as_mut() {
-                        modal.error = Some(format!("No se pudo generar la contraseña: {err}"));
+                        modal.error = Some(t_fmt!(
+                            "No se pudo generar la contraseña: {}",
+                            "Could not generate password: {}",
+                            err
+                        ));
                     }
                 }
             }
@@ -508,7 +526,7 @@ fn generate_button(index: usize, cx: &mut Context<AppView>) -> AnyElement {
                 .text_size(px(11.5))
                 .font_weight(theme::WEIGHT_SEMIBOLD)
                 .text_color(rgb(theme::MINT))
-                .child("Generar"),
+                .child(t("Generar", "Generate")),
         )
         .into_any_element()
 }

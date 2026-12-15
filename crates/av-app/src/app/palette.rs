@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use super::{AppView, PaletteEntry, components};
-use crate::theme;
+use crate::{i18n::t, t_fmt, theme};
 
 impl AppView {
     pub(super) fn render_command_palette(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -41,13 +41,16 @@ impl AppView {
                         .text_size(px(13.5))
                         .font_weight(theme::WEIGHT_SEMIBOLD)
                         .text_color(rgb(theme::TEXT))
-                        .child("Sin resultados"),
+                        .child(t("Sin resultados", "No results")),
                 )
                 .child(
                     div()
                         .text_size(px(11.5))
                         .text_color(rgb(theme::MUTED))
-                        .child("Prueba con otro término o comando."),
+                        .child(t(
+                            "Prueba con otro término o comando.",
+                            "Try another term or command.",
+                        )),
                 )
                 .into_any_element()
         } else {
@@ -70,7 +73,10 @@ impl AppView {
             div()
                 .text_size(px(14.5))
                 .text_color(rgb(theme::FAINT))
-                .child("Buscar accesos o ejecutar un comando…")
+                .child(t(
+                    "Buscar accesos o ejecutar un comando…",
+                    "Search items or run a command…",
+                ))
                 .into_any_element()
         } else {
             div()
@@ -148,18 +154,22 @@ impl AppView {
                         div()
                             .text_size(px(10.5))
                             .text_color(rgb(theme::FAINT))
-                            .child("↑↓ navegar · Enter ejecutar · Esc cerrar"),
+                            .child(t(
+                                "↑↓ navegar · Enter ejecutar · Esc cerrar",
+                                "↑↓ navigate · Enter run · Esc close",
+                            )),
                     )
                     .child(
                         div()
                             .text_size(px(10.5))
                             .text_color(rgb(theme::FAINT))
-                            .child(format!(
+                            .child(t_fmt!(
+                                "{result_count} {}",
                                 "{result_count} {}",
                                 if result_count == 1 {
-                                    "resultado"
+                                    t("resultado", "result")
                                 } else {
-                                    "resultados"
+                                    t("resultados", "results")
                                 }
                             )),
                     ),

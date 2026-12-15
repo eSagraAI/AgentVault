@@ -1,6 +1,8 @@
 mod app;
 mod assets;
+mod i18n;
 mod theme;
+mod typing;
 
 use std::borrow::Cow;
 
@@ -36,6 +38,7 @@ fn load_bundled_fonts(cx: &App) {
 }
 
 fn main() {
+    i18n::init();
     application().with_assets(Assets).run(|cx: &mut App| {
         load_bundled_fonts(cx);
         let bounds = Bounds::centered(None, size(px(1240.0), px(800.0)), cx);
