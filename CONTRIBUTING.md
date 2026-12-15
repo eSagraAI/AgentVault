@@ -17,6 +17,16 @@ feat/x        ●──●  (rama temporal, se borra tras integrar)
 - **Ramas temporales**: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `chore/<slug>`, creadas desde `dev` y con PR hacia `dev`. Se eliminan al integrarse.
 - **Worktrees**: si usas `git worktree add`, usa rutas bajo `.worktrees/` o fuera del repo, y elimínalos al terminar.
 
+### Cadencia de integración y releases
+
+- **Integra pronto**: las PRs pequeñas se fusionan en `dev` en cuanto pasan la CI local y la prueba manual aplicable. No dejes PRs abiertas esperando a una release; solo se mantienen abiertas si falta una decisión, una prueba o revisión.
+- **Releases por lotes**: `dev` acumula features y fixes terminados; cuando hay un lote coherente se abre una única **PR `dev → main`** y se publica una versión. No se publica una release por cada PR.
+- **Changelog entre tags**: cada PR añade su entrada en `CHANGELOG.md` bajo `## [Unreleased]`. Al preparar una release se renombra a `## [X.Y.Z] - AAAA-MM-DD`. Para revisar el rango entre dos tags:
+  ```sh
+  git log --first-parent --oneline vX.Y.Z..vX.Y.(Z+1)
+  git diff --stat vX.Y.Z..vX.Y.(Z+1)
+  ```
+
 ### Integración de una PR (checklist)
 
 1. `git fetch --prune`
@@ -53,7 +63,7 @@ Requisitos: Rust estable 1.90+, MSVC Build Tools + Windows SDK en Windows (GPUI 
 
 ```sh
 cargo xtask dev        # ejecuta AgentVault en perfil dev (iteración rápida)
-cargo xtask build      # compila av-app, agentvault-mcp y av (dev)
+cargo xtask build      # compila av-app, agentvault-mcp, agentvault-relay y av (dev)
 cargo xtask release    # build release: optimizado, LTO thin, stripped
 cargo xtask mcp        # servidor MCP stdio
 ```
@@ -89,6 +99,7 @@ Hooks locales (opt-in):
 - **Conventional Commits**: `feat(core): …`, `fix(app): …`, `docs: …`, `chore(ci): …`, `refactor(mcp): …`.
 - Un commit = un cambio coherente y validado localmente.
 - Toda PR debe rellenar `.github/PULL_REQUEST_TEMPLATE.md`: qué cambia, por qué, cómo se validó, impacto de seguridad y checklist de limpieza de ramas.
+- Cada PR de usuario añade su entrada en `CHANGELOG.md` bajo `## [Unreleased]` (categorías `Añadido`, `Cambiado`, `Corregido`, `Seguridad`).
 - Issues con plantillas en `.github/ISSUE_TEMPLATE/` (`bug_report.yml`, `feature_request.yml`, `agent_task.yml`).
 - No incluyas capturas con secretos reales, rutas personales sensibles ni datos de bóvedas reales.
 
@@ -109,11 +120,44 @@ Hooks locales (opt-in):
 - No dejes botones sin acción ni estados "próximamente" sin texto honesto.
 - Verifica visualmente la app cuando toques UI (ejecuta `cargo xtask dev` y observa la ventana).
 
-## 7. Checklist antes de abrir PR `dev → main`
+## 7. Flujo de releases
 
-- [ ] `cargo xtask ci` en verde en `dev`.
-- [ ] Funcionalidad verificada manualmente cuando aplique (UI, MCP stdio, CLI).
-- [ ] Documentación actualizada (`README`, `PLAN`, `CHANGELOG`, docs de área).
+Las releases se preparan por lotes desde `dev` y se publican desde `main`:
+
+1. Partir de `dev` limpio y actualizado; ejecutar `cargo xtask ci` y completar las pruebas manuales pendientes (UI, MCP stdio/remoto, CLI, sync).
+2. Subir la versión en `Cargo.toml` (`[workspace.package] version`) y en `packaging/winget/*.yaml` (el `InstallerSha256` se actualiza tras compilar el instalador).
+3. Cerrar `CHANGELOG.md`: renombrar `## [Unreleased]` a `## [X.Y.Z] - AAAA-MM-DD`, revisar las entradas y dejar un nuevo `[Unreleased]` vacío si aplica.
+4. Actualizar referencias de versión en READMEs/notas de release si cambian los nombres de artefactos.
+5. Abrir la **PR `dev → main`** con la plantilla, fusionar y sincronizar `main`/`dev`.
+6. Construir y verificar los artefactos desde `main`:
+   - **Windows**: `powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1` (instalador NSIS por usuario, ZIP portable y `dist/SHA256SUMS.txt`).
+   - **Linux x64**: compilar en Docker `rust:1.90-bookworm` con `cargo build --release -p av-app -p av-mcp -p av-cli -p av-relay` y empaquetar `AgentVault-X.Y.Z-linux-x64.tar.gz` con `agentvault`, `agentvault-mcp`, `agentvault-relay`, `av`, READMEs, CHANGELOG, LICENSE, THIRD_PARTY_NOTICES y `docs/{SECURITY,MCP,SYNC}.md` (ejecutables con `chmod +x`).
+   - `dist/SHA256SUMS.txt` debe contener solo los artefactos de la versión actual.
+7. Actualizar el `InstallerSha256` y la URL del instalador en `packaging/winget/eSagraAI.AgentVault.installer.yaml`; si se cambia metadata tras el merge de release, hacerlo en una rama desde `dev`, PR a `dev` y PR `dev → main`.
+8. Crear el tag anotado `vX.Y.Z` en `main` y publicar la release de GitHub con los nombres exactos que espera el updater:
+   ```sh
+   git switch main && git pull --ff-only
+   git tag -a vX.Y.Z -m "AgentVault X.Y.Z" HEAD && git push origin vX.Y.Z
+   gh release create vX.Y.Z --verify-tag --title "AgentVault vX.Y.Z" --notes-file <notas.md> \
+     dist/AgentVault-Setup-X.Y.Z.exe \
+     dist/AgentVault-X.Y.Z-windows-x64.zip \
+     dist/AgentVault-X.Y.Z-linux-x64.tar.gz \
+     dist/SHA256SUMS.txt
+   ```
+9. Verificar que la release es `Latest` (no draft/prerelease), que los assets están completos y que la API la devuelve:
+   ```sh
+   gh release view vX.Y.Z --json tagName,isDraft,isPrerelease,assets
+   curl -H 'User-Agent: AgentVault-Desktop' https://api.github.com/repos/eSagraAI/AgentVault/releases/latest
+   ```
+10. Limpiar ramas temporales y worktrees, y dejar `main` y `dev` sincronizados y limpios.
+
+> El actualizador automático está incluido desde `0.1.1`; las instalaciones anteriores necesitan una instalación manual única antes de poder autoactualizarse. La app solo considera releases `Latest` con `AgentVault-Setup-<version>.exe` y `SHA256SUMS.txt`.
+
+### Checklist antes de abrir una PR
+
+- [ ] `cargo xtask ci` en verde.
+- [ ] Funcionalidad verificada manualmente cuando aplique (UI, MCP stdio/remoto, CLI, sync).
+- [ ] `CHANGELOG.md` actualizado bajo `[Unreleased]` y documentación de área actualizada si aplica.
 - [ ] Sin secretos, binarios prescindibles ni archivos temporales.
 - [ ] Plantilla de PR completada.
 - [ ] Tras el merge: ramas temporales y worktrees eliminados; `main` y `dev` sincronizados y limpios.
