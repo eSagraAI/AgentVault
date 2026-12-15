@@ -3,6 +3,7 @@ mod agents;
 mod auth;
 mod components;
 mod generator;
+mod import;
 mod modal;
 mod overview;
 mod palette;
@@ -729,6 +730,7 @@ pub struct AppView {
     pub(crate) modal: Option<ItemModal>,
     pub(crate) confirm_delete: Option<(uuid::Uuid, String)>,
     pub(crate) trash_confirm: Option<TrashConfirm>,
+    pub(crate) import_wizard: Option<import::ImportWizardState>,
     pub(crate) generator: Option<generator::GeneratorState>,
     pub(crate) change_password: Option<settings::ChangePasswordState>,
     pub(crate) command_palette: Option<CommandPalette>,
@@ -796,6 +798,7 @@ impl AppView {
             modal: None,
             confirm_delete: None,
             trash_confirm: None,
+            import_wizard: None,
             generator: None,
             change_password: None,
             command_palette: None,
@@ -1380,6 +1383,7 @@ impl AppView {
         self.modal = None;
         self.confirm_delete = None;
         self.trash_confirm = None;
+        self.import_wizard = None;
         self.generator = None;
         self.change_password = None;
         self.command_palette = None;
@@ -1923,6 +1927,12 @@ impl AppView {
             }
             return;
         }
+        if self.import_wizard.is_some() {
+            if key == "escape" {
+                self.close_import_wizard(cx);
+            }
+            return;
+        }
         if self.change_password.is_some() {
             self.handle_change_password_key(
                 key,
@@ -2266,6 +2276,9 @@ impl Render for AppView {
         }
         if self.change_password.is_some() {
             body = body.child(self.render_change_password(cx));
+        }
+        if self.import_wizard.is_some() {
+            body = body.child(self.render_import_wizard(cx));
         }
         if let Some(toast) = self.toast.as_ref() {
             body = body.child(self.render_toast(toast));

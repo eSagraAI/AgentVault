@@ -8,8 +8,8 @@ use std::{
 
 use av_core::{
     ImportResult, PassphraseOptions, PasswordOptions, VaultSession, export_csv, export_vault_json,
-    generate_passphrase, generate_password, import_1password_csv, import_bitwarden_csv,
-    import_bitwarden_json, import_csv, import_vault_json, resolve_vault_path,
+    generate_passphrase, generate_password, import_1password_csv, import_1pux,
+    import_bitwarden_csv, import_bitwarden_json, import_csv, import_vault_json, resolve_vault_path,
 };
 use av_ipc::{AppRequest, AppResponse, VaultStatusPayload, transport::IpcClient};
 
@@ -23,7 +23,7 @@ USO:
   av generate --passphrase [--words N] [--capitalize] [--number] [--json]
   av doctor
   av mcp-config [--vault PATH]
-  av import <bitwarden-json|bitwarden-csv|1password-csv|agentvault-json|csv> <FILE> [--vault PATH] [--password-stdin]
+  av import <1pux|bitwarden-json|bitwarden-csv|1password-csv|agentvault-json|csv> <FILE> [--vault PATH] [--password-stdin]
   av export <json|csv> <FILE> [--vault PATH] [--force] [--password-stdin]
   av change-password [--vault PATH] [--password-stdin]
   av help | --help | -h
@@ -359,15 +359,21 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
     }
     let format = positional[0].to_ascii_lowercase();
     let file = Path::new(positional[1]);
-    let text = std::fs::read_to_string(file)
-        .map_err(|err| format!("no se pudo leer {}: {err}", file.display()))?;
-    let result: ImportResult = match format.as_str() {
-        "bitwarden-json" => import_bitwarden_json(&text),
-        "bitwarden-csv" => import_bitwarden_csv(&text),
-        "1password-csv" | "onepassword-csv" => import_1password_csv(&text),
-        "agentvault-json" => import_vault_json(&text),
-        "csv" | "generic-csv" => import_csv(&text),
-        other => return Err(format!("formato de importación desconocido: {other}")),
+    let bytes =
+        std::fs::read(file).map_err(|err| format!("no se pudo leer {}: {err}", file.display()))?;
+    let result: ImportResult = if format == "1pux" {
+        import_1pux(&bytes)
+    } else {
+        let text = String::from_utf8(bytes)
+            .map_err(|_| format!("{} no es un archivo de texto UTF-8", file.display()))?;
+        match format.as_str() {
+            "bitwarden-json" => import_bitwarden_json(&text),
+            "bitwarden-csv" => import_bitwarden_csv(&text),
+            "1password-csv" | "onepassword-csv" => import_1password_csv(&text),
+            "agentvault-json" => import_vault_json(&text),
+            "csv" | "generic-csv" => import_csv(&text),
+            other => return Err(format!("formato de importación desconocido: {other}")),
+        }
     }
     .map_err(|err| err.to_string())?;
 

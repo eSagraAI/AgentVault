@@ -45,6 +45,7 @@ serde = { version = "1", features = ["derive"] }
  uuid = { version = "1", features = ["v4", "serde"] }
  windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
  zeroize = "1"
+ zip = { version = "2", default-features = false, features = ["deflate"] }
 
 # Fast local development: quick incremental rebuilds of the app crate while
 # dependencies (GPUI, crypto, MCP) stay optimized so the UI feels smooth.
