@@ -17,7 +17,7 @@
 **Local-first, zero-knowledge, Agent-First password and secrets vault.**
 Native desktop app in **Rust + GPUI**, with a **local MCP server** so your agents can query the vault and ask to use secrets **without ever seeing them**.
 
-> **Status: `0.2.0` · open alpha.** Open-source project under the MIT license. It is under active development: do not use it yet as the only copy of critical credentials.
+> **Status: `0.2.1` · open alpha.** Open-source project under the MIT license. It is under active development: do not use it yet as the only copy of critical credentials.
 
 ---
 
@@ -41,7 +41,7 @@ Design principles:
 
 ---
 
-## Current state (`0.2.0`)
+## Current state (`0.2.1`)
 
 | Area | Included |
 | --- | --- |
@@ -50,21 +50,21 @@ Design principles:
 | **Local protocol** (`av-ipc`) | Newline-delimited JSON contract, handshake, scopes (`vault_status`, `vault_search`, `secret_use`, `vault_write`), local transport (named pipe on Windows / Unix socket) and DTOs that **never include secrets**. |
 | **Local MCP** (`av-mcp`) | stdio server on `rmcp 3.14`. Tools: `vault_status`, `search_items`, `list_items`, `get_item` (always redacted), `use_secret` (approval + direct insertion or clipboard, no value), `vault_health`, `generate_password`, `generate_passphrase`. |
 | **Remote MCP** (`av-mcp`) | Streamable HTTP on `127.0.0.1:8788/mcp` with a mandatory bearer token for agents such as Muse or Rockbot through Tailscale or Cloudflare Tunnel; **Settings → MCP & remote agents** with Local/Remote mode, automatic `tailscale serve --https=8443` link, copy URL/token/command and a full localized ES/EN prompt (MCP + sync), plus global agent control. |
-| **Desktop** (`av-app`) | Onboarding/unlock, Overview with local health, search/filters, detail with user-only reveal, favorite, edit/delete with confirmation, creation of the 6 item types, TOTP with countdown, **generator** (passwords and passphrases), **command palette (Ctrl+K)**, **automatic site icons** (direct favicon fetch with local cache and monogram fallback), **smart autofill** in browsers and apps (**Autofill** button, contextual picker and `Ctrl+Shift+L` global shortcut on Windows; direct insertion without clipboard), **system tray**, **Settings** with master password change, **agent approval** modal with scoped permissions, **Agent Activity** screen with history and grants, and a **Spanish/English UI** automatically detected from the OS language (with a manual selector in the sidebar). |
+| **Desktop** (`av-app`) | Onboarding/unlock, Overview with local health, search/filters, detail with user-only reveal, favorite, edit/delete with confirmation, creation of the 6 item types, TOTP with countdown, **generator** (passwords and passphrases), **command palette (Ctrl+K)**, **automatic site icons** (direct favicon fetch with local cache and monogram fallback), **smart autofill** in browsers and apps (**Autofill** button, contextual picker and `Ctrl+Shift+L` global shortcut on Windows with UI Automation username/password field verification and direct insertion without clipboard; on macOS/Linux use the copy buttons), **system tray**, **Settings** with master password change, **agent approval** modal with scoped permissions, **Agent Activity** screen with history and grants, and a **Spanish/English UI** automatically detected from the OS language (with a manual selector in the sidebar). |
 | **CLI** (`av-cli`) | `av` binary: `status`, `lock`, `generate`, `doctor`, `mcp-config`, `import`, `export`, `change-password`, `sync`, `sync-config`. No passwords on the command line. |
 | **Zero-knowledge sync** (`av-sync`, `av-relay`) | Private local relay (`agentvault-relay`) or behind Cloudflare Tunnel; only the encrypted `.avault` travels, with optimistic ETags, bearer token and client-side merge by timestamp, trash and tombstones. Auto-sync and button in Settings. |
 | **Local automation** (`xtask`) | `cargo xtask ci` (fmt + clippy + tests), `dev` and `release` profiles, optional hooks. No GitHub Actions. |
 | **Documentation** | README (ES/EN/ZH), security, MCP, contributing, changelog, license and issue/PR templates. |
 
-Included in `0.2.0`: 1PUX import, CSV mapping wizard in the UI, trash with TTL, configurable auto-lock, theme/motion preferences, native accessibility, UI tests, OS keychain, direct insertion on Windows/macOS/Linux X11, zero-knowledge sync through a **private local relay** or **Cloudflare Tunnel**, optional remote MCP over Tailscale/Cloudflare, automatic site icons, defense-in-depth output redaction, system tray and **smart autofill** in browsers and apps.
+Included in `0.2.1`: 1PUX import, CSV mapping wizard in the UI, trash with TTL, configurable auto-lock, theme/motion preferences, native accessibility, UI tests, OS keychain, direct insertion on Windows/macOS/Linux X11, zero-knowledge sync through a **private local relay** or **Cloudflare Tunnel**, optional remote MCP over Tailscale/Cloudflare, automatic site icons, defense-in-depth output redaction, system tray and **smart autofill** in browsers and apps.
 
 ---
 
-## Installation (release `0.2.0`)
+## Installation (release `0.2.1`)
 
-- **Windows (per-user installer, no admin)**: `AgentVault-Setup-0.2.0.exe`. Installs `agentvault.exe`, `agentvault-mcp.exe`, `agentvault-relay.exe` and `av.exe` into `%LOCALAPPDATA%\Programs\AgentVault`, with shortcuts and an uninstaller. Built with NSIS.
-- **Windows portable**: `AgentVault-0.2.0-windows-x64.zip` to run the `.exe` files directly without installing.
-- **Linux x64**: `AgentVault-0.2.0-linux-x64.tar.gz` with `agentvault`, `agentvault-mcp`, `agentvault-relay` and `av` (built on Debian bookworm, glibc). For the GUI install GPUI's native dependencies (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); you can also build from source with `cargo xtask release`.
+- **Windows (per-user installer, no admin)**: `AgentVault-Setup-0.2.1.exe`. Installs `agentvault.exe`, `agentvault-mcp.exe`, `agentvault-relay.exe` and `av.exe` into `%LOCALAPPDATA%\Programs\AgentVault`, with shortcuts and an uninstaller. Built with NSIS.
+- **Windows portable**: `AgentVault-0.2.1-windows-x64.zip` to run the `.exe` files directly without installing.
+- **Linux x64**: `AgentVault-0.2.1-linux-x64.tar.gz` with `agentvault`, `agentvault-mcp`, `agentvault-relay` and `av` (built on Debian bookworm, glibc). For the GUI install GPUI's native dependencies (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); you can also build from source with `cargo xtask release`.
 - **Integrity**: every published artifact is accompanied by `SHA256SUMS.txt`.
 - The project does not use code signing or external audits: SmartScreen may warn when opening the `.exe`; the code is open and verifiable.
 
@@ -113,7 +113,7 @@ Resulting binaries in `target/debug/` (or `target/release/`):
 | `Ctrl+L` | Lock the vault |
 | `/` | Focus search |
 | `Ctrl+Enter` | Save in the item editor |
-| `Ctrl+Shift+L` | Autofill the focused form (Windows; on macOS/Linux use the **Autofill** button) |
+| `Ctrl+Shift+L` | Autofill the focused form after verifying username and password fields (Windows) |
 | `Esc` | Close overlay, clear search or deny agent request |
 | `Enter` | Allow agent request once (when approval modal is active) |
 | `Ctrl+Enter` | Allow agent request for 1 minute (scoped grant) |

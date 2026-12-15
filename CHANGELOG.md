@@ -4,6 +4,12 @@ Todos los cambios notables de AgentVault se documentan aquí. Formato basado en 
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-15
+
+### Fixed
+
+- **Seguridad del autocompletado**: en Windows se verifica con UI Automation que el foco esté en un campo de usuario editable (y, en navegadores, dentro del documento de la página, nunca en la barra de direcciones) antes de escribir el usuario; tras pulsar `Tab` se exige que el campo enfocado sea realmente un campo de contraseña antes de escribirla. Si la verificación falla no se escribe la contraseña y se muestra un aviso. En macOS/Linux el autocompletado directo falla cerrado y remite a los botones de copiar mientras no exista verificación nativa equivalente.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
