@@ -33,7 +33,8 @@ zeroize.workspace = true
 gpui_platform.workspace = true
 raw-window-handle = "0.6"
 tray-icon = { version = "0.26.1", default-features = false }
-windows-sys.workspace = true
+ windows-sys.workspace = true
+ windows.workspace = true
 
 [target.'cfg(target_os = "windows")'.build-dependencies]
 embed-resource = "3.0"

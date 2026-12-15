@@ -181,21 +181,136 @@ mod platform {
         send_inputs(&inputs)
     }
 
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum FocusField {
+        Editable,
+        Password,
+        Unsafe,
+    }
+
+    fn is_browser_app(app_name: &str) -> bool {
+        let lower = app_name.to_lowercase();
+        let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
+        [
+            "chrome", "chromium", "msedge", "edge", "firefox", "brave", "opera", "vivaldi",
+            "safari",
+        ]
+        .contains(&stem)
+    }
+
+    fn focused_field_kind(target: &WindowTarget) -> Result<FocusField, String> {
+        use windows::Win32::System::Com::{
+            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+        };
+        use windows::Win32::UI::Accessibility::{
+            CUIAutomation, IUIAutomation, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+        };
+
+        // SAFETY: COM initialization is idempotent for this long-lived UI
+        // thread; failures are handled by failing closed below.
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let class_id = CUIAutomation;
+        let uia: IUIAutomation = unsafe { CoCreateInstance(&class_id, None, CLSCTX_INPROC_SERVER) }
+            .map_err(|err| format!("UI Automation: {err}"))?;
+        let element = unsafe { uia.GetFocusedElement() }
+            .map_err(|err| format!("UI Automation focused element: {err}"))?;
+        let control_type = unsafe { element.CurrentControlType() }
+            .map_err(|err| format!("UI Automation control type: {err}"))?;
+        let is_password = unsafe { element.CurrentIsPassword() }
+            .map(|value| value.as_bool())
+            .unwrap_or(false);
+        let automation_id = unsafe { element.CurrentAutomationId() }
+            .map(|value| value.to_string())
+            .unwrap_or_default()
+            .to_lowercase();
+        let class_name = unsafe { element.CurrentClassName() }
+            .map(|value| value.to_string())
+            .unwrap_or_default()
+            .to_lowercase();
+
+        let browser = is_browser_app(&target.app_name);
+        let is_edit = control_type == UIA_EditControlTypeId;
+        let is_password_field = is_password || class_name.contains("password");
+        if !is_edit && !is_password_field {
+            return Ok(FocusField::Unsafe);
+        }
+        if automation_id.contains("omnibox") || class_name.contains("omnibox") {
+            return Ok(FocusField::Unsafe);
+        }
+
+        let mut in_document = control_type == UIA_DocumentControlTypeId;
+        let walker = unsafe { uia.ControlViewWalker() }
+            .map_err(|err| format!("UI Automation walker: {err}"))?;
+        let mut current = element;
+        for _ in 0..24 {
+            let Ok(parent) = (unsafe { walker.GetParentElement(&current) }) else {
+                break;
+            };
+            let parent_type = unsafe { parent.CurrentControlType() }.unwrap_or_default();
+            if parent_type == UIA_DocumentControlTypeId {
+                in_document = true;
+                break;
+            }
+            current = parent;
+        }
+        if browser && !in_document {
+            return Ok(FocusField::Unsafe);
+        }
+        if is_password_field {
+            Ok(FocusField::Password)
+        } else {
+            Ok(FocusField::Editable)
+        }
+    }
+
+    fn focus_field_error() -> String {
+        t(
+            "No se pudo verificar que el foco esté en el campo de usuario del formulario. Enfoca el campo de usuario e inténtalo de nuevo; no se ha escrito la contraseña.",
+            "Could not verify focus on the login form's username field. Focus the username field and try again; the password was not typed.",
+        )
+        .to_string()
+    }
+
+    fn initial_password_error() -> String {
+        t(
+            "El foco está en el campo de contraseña. Enfoca el campo de usuario para autocompletar; no se ha escrito nada.",
+            "Focus is on the password field. Focus the username field to autofill; nothing was typed.",
+        )
+        .to_string()
+    }
+
+    fn password_field_error() -> String {
+        t(
+            "El siguiente campo enfocado no es un campo de contraseña. Enfoca el campo de usuario del formulario e inténtalo de nuevo; no se ha escrito la contraseña.",
+            "The next focused field is not a password field. Focus the username field in the login form and try again; the password was not typed.",
+        )
+        .to_string()
+    }
+
     pub(super) fn type_login(
         target: &WindowTarget,
         username: &str,
         password: &str,
     ) -> Result<(), String> {
         focus_target(target)?;
+        thread::sleep(Duration::from_millis(60));
+        match focused_field_kind(target)? {
+            FocusField::Editable => {}
+            FocusField::Password => return Err(initial_password_error()),
+            FocusField::Unsafe => return Err(focus_field_error()),
+        }
         send_inputs(&build_unicode_inputs(username))?;
-        thread::sleep(Duration::from_millis(45));
-        let mut tab = vec![
+        thread::sleep(Duration::from_millis(60));
+        let tab = vec![
             key_input(VK_TAB, 0, 0),
             key_input(VK_TAB, 0, KEYEVENTF_KEYUP),
         ];
         send_inputs(&tab)?;
-        tab.clear();
-        thread::sleep(Duration::from_millis(55));
+        thread::sleep(Duration::from_millis(90));
+        match focused_field_kind(target)? {
+            FocusField::Password => {}
+            FocusField::Editable | FocusField::Unsafe => return Err(password_field_error()),
+        }
         send_inputs(&build_unicode_inputs(password))?;
         Ok(())
     }
@@ -238,7 +353,7 @@ mod platform {
     use std::{process::Command, thread, time::Duration};
 
     use active_win_pos_rs::get_active_window;
-    use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+    use enigo::{Enigo, Keyboard, Settings};
 
     use super::{WindowTarget, stable_key};
     use crate::i18n::t;
@@ -321,26 +436,17 @@ mod platform {
     }
 
     pub(super) fn type_login(
-        target: &WindowTarget,
-        username: &str,
-        password: &str,
+        _target: &WindowTarget,
+        _username: &str,
+        _password: &str,
     ) -> Result<(), String> {
-        focus_target(target)?;
-        let settings = Settings {
-            open_prompt_to_get_permissions: true,
-            ..Settings::default()
-        };
-        let mut enigo = Enigo::new(&settings).map_err(|err| format!("macOS input error: {err}"))?;
-        enigo
-            .text(username)
-            .map_err(|err| format!("macOS input error: {err}"))?;
-        enigo
-            .key(Key::Tab, Direction::Click)
-            .map_err(|err| format!("macOS input error: {err}"))?;
-        thread::sleep(Duration::from_millis(55));
-        enigo
-            .text(password)
-            .map_err(|err| format!("macOS input error: {err}"))
+        Err(
+            t(
+                "El autocompletado directo verificado solo está disponible en Windows; usa los botones de copiar en AgentVault.",
+                "Verified direct autofill is only available on Windows; use the copy buttons in AgentVault.",
+            )
+            .to_string(),
+        )
     }
 }
 
@@ -348,7 +454,7 @@ mod platform {
 mod platform {
     use std::{thread, time::Duration};
 
-    use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+    use enigo::{Enigo, Keyboard, Settings};
     use x11rb::{
         connection::Connection,
         protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, Window},
@@ -527,26 +633,17 @@ mod platform {
     }
 
     pub(super) fn type_login(
-        target: &WindowTarget,
-        username: &str,
-        password: &str,
+        _target: &WindowTarget,
+        _username: &str,
+        _password: &str,
     ) -> Result<(), String> {
-        focus_window(target)?;
-        let settings = Settings {
-            linux_delay: 8,
-            ..Settings::default()
-        };
-        let mut enigo = Enigo::new(&settings).map_err(|err| format!("X11 input error: {err}"))?;
-        enigo
-            .text(username)
-            .map_err(|err| format!("X11 input error: {err}"))?;
-        enigo
-            .key(Key::Tab, Direction::Click)
-            .map_err(|err| format!("X11 input error: {err}"))?;
-        thread::sleep(Duration::from_millis(55));
-        enigo
-            .text(password)
-            .map_err(|err| format!("X11 input error: {err}"))
+        Err(
+            t(
+                "El autocompletado directo verificado solo está disponible en Windows; en Linux X11 usa los botones de copiar en AgentVault.",
+                "Verified direct autofill is only available on Windows; on Linux X11 use the copy buttons in AgentVault.",
+            )
+            .to_string(),
+        )
     }
 }
 

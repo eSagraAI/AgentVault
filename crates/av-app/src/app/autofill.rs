@@ -96,13 +96,16 @@ impl AppView {
             );
             return;
         }
-        if auto_fill
-            && let Some(id) = crate::autofill::confident_match(&candidates)
-            && self.fill_item_into_target(id, &target, cx)
-        {
-            return;
-        }
         if auto_fill {
+            if let Some(id) = crate::autofill::confident_match(&candidates) {
+                if self.fill_item_into_target(id, &target, cx) {
+                    return;
+                }
+                // Keep the error visible instead of offering a picker whose
+                // insertion would fail for the same unverified focus.
+                self.show_from_tray(cx);
+                return;
+            }
             self.show_from_tray(cx);
         }
         self.active_field = None;
@@ -381,8 +384,8 @@ impl AppView {
                     .line_height(px(18.0))
                     .text_color(rgb(theme::text_soft()))
                     .child(t(
-                        "Elige un login para insertar usuario y contraseña en el formulario enfocado, sin usar el portapapeles. Enfoca primero el campo de usuario.",
-                        "Pick a login to insert username and password into the focused form without using the clipboard. Focus the username field first.",
+                        "Elige un login para insertar usuario y contraseña en el formulario enfocado, sin usar el portapapeles. En Windows se verifica el campo de usuario y que el siguiente sea de contraseña antes de escribir; la contraseña nunca se escribe en un campo normal.",
+                        "Pick a login to insert username and password into the focused form without using the clipboard. On Windows the username field and the next password field are verified before typing; the password is never typed into a plain field.",
                     )),
             )
             .child(
