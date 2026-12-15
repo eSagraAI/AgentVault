@@ -41,7 +41,7 @@ async fn main() -> ExitCode {
     match run().await {
         Ok(code) => code,
         Err(err) => {
-            eprintln!("agentvault-mcp: {err}");
+            eprintln!("agentvault-mcp: {}", av_core::redact_text(&err.to_string()));
             ExitCode::FAILURE
         }
     }

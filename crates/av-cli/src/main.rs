@@ -10,7 +10,7 @@ use av_core::{
     ImportResult, PassphraseOptions, PasswordOptions, VaultSession, export_csv, export_vault_json,
     generate_passphrase, generate_password, import_1password_csv, import_1pux,
     import_bitwarden_csv, import_bitwarden_json, import_csv, import_vault_json, load_sync_config,
-    resolve_vault_path, save_sync_config, sync_config_path, sync_vault,
+    redact_text, resolve_vault_path, save_sync_config, sync_config_path, sync_vault,
 };
 use av_ipc::{AppRequest, AppResponse, VaultStatusPayload, transport::IpcClient};
 
@@ -44,7 +44,7 @@ fn main() -> ExitCode {
     match run(&args) {
         Ok(code) => code,
         Err(message) => {
-            eprintln!("error: {message}");
+            eprintln!("error: {}", redact_text(&message));
             ExitCode::from(1)
         }
     }
@@ -97,10 +97,16 @@ fn vault_path(args: &[String]) -> PathBuf {
 }
 
 fn bridge(request: AppRequest) -> Result<AppResponse, String> {
-    let response = IpcClient::call(&av_ipc::endpoint_name(), "av-cli", &request)
-        .map_err(|err| format!("no se pudo contactar con AgentVault Desktop: {err}"))?;
+    let response =
+        IpcClient::call(&av_ipc::endpoint_name(), "av-cli", &request).map_err(|err| {
+            redact_text(&format!(
+                "no se pudo contactar con AgentVault Desktop: {err}"
+            ))
+        })?;
     match response {
-        AppResponse::Error(error) => Err(format!("{}: {}", error.code, error.message)),
+        AppResponse::Error(error) => {
+            Err(redact_text(&format!("{}: {}", error.code, error.message)))
+        }
         other => Ok(other),
     }
 }
@@ -110,10 +116,8 @@ fn cmd_status(args: &[String]) -> Result<ExitCode, String> {
     let path = vault_path(args);
     if let Ok(AppResponse::Status(status)) = bridge(AppRequest::Status) {
         if json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&status).map_err(|err| err.to_string())?
-            );
+            let payload = serde_json::to_string_pretty(&status).map_err(|err| err.to_string())?;
+            println!("{}", redact_text(&payload));
         } else {
             print_status(&status);
         }
@@ -128,10 +132,8 @@ fn cmd_status(args: &[String]) -> Result<ExitCode, String> {
         item_count: None,
     };
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&fallback).map_err(|err| err.to_string())?
-        );
+        let payload = serde_json::to_string_pretty(&fallback).map_err(|err| err.to_string())?;
+        println!("{}", redact_text(&payload));
     } else {
         print_status(&fallback);
         println!("Puente: no disponible (abre AgentVault Desktop para consultar el estado real).");
@@ -140,7 +142,7 @@ fn cmd_status(args: &[String]) -> Result<ExitCode, String> {
 }
 
 fn print_status(status: &VaultStatusPayload) {
-    println!("Bóveda: {}", status.vault_path);
+    println!("Bóveda: {}", redact_text(&status.vault_path));
     println!(
         "Archivo: {}",
         if status.vault_exists {
@@ -161,7 +163,7 @@ fn print_status(status: &VaultStatusPayload) {
         }
     );
     if let Some(name) = &status.vault_name {
-        println!("Nombre: {name}");
+        println!("Nombre: {}", redact_text(name));
     }
 }
 
@@ -274,10 +276,8 @@ fn cmd_mcp_config(args: &[String]) -> Result<ExitCode, String> {
             }
         }
     });
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&config).map_err(|err| err.to_string())?
-    );
+    let payload = serde_json::to_string_pretty(&config).map_err(|err| err.to_string())?;
+    println!("{}", redact_text(&payload));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -285,7 +285,10 @@ fn cmd_doctor(args: &[String]) -> Result<ExitCode, String> {
     let path = vault_path(args);
     let mut issues = 0usize;
     println!("AgentVault doctor");
-    println!("- Ruta de bóveda: {}", path.display());
+    println!(
+        "- Ruta de bóveda: {}",
+        redact_text(&path.display().to_string())
+    );
     if path.is_file() {
         println!("  ok: archivo presente");
     } else {
@@ -293,11 +296,14 @@ fn cmd_doctor(args: &[String]) -> Result<ExitCode, String> {
     }
     let mcp = mcp_binary_path();
     if mcp.is_file() {
-        println!("- MCP: {} (presente)", mcp.display());
+        println!(
+            "- MCP: {} (presente)",
+            redact_text(&mcp.display().to_string())
+        );
     } else {
         println!(
             "- MCP: {} (no encontrado junto a av; compila con cargo xtask build)",
-            mcp.display()
+            redact_text(&mcp.display().to_string())
         );
         issues += 1;
     }
@@ -313,7 +319,10 @@ fn cmd_doctor(args: &[String]) -> Result<ExitCode, String> {
             );
         }
         Ok(other) => {
-            println!("- Puente local: respuesta inesperada ({other:?})");
+            println!(
+                "- Puente local: respuesta inesperada ({})",
+                redact_text(&format!("{other:?}"))
+            );
             issues += 1;
         }
         Err(_) => {
@@ -322,11 +331,14 @@ fn cmd_doctor(args: &[String]) -> Result<ExitCode, String> {
     }
     if let Some(parent) = path.parent() {
         if parent.exists() {
-            println!("- Directorio de datos: {} (existe)", parent.display());
+            println!(
+                "- Directorio de datos: {} (existe)",
+                redact_text(&parent.display().to_string())
+            );
         } else {
             println!(
                 "- Directorio de datos: {} (se creará al guardar)",
-                parent.display()
+                redact_text(&parent.display().to_string())
             );
         }
     }
@@ -401,7 +413,7 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
         result.warnings.len()
     );
     for warning in result.warnings {
-        println!("- {warning}");
+        println!("- {}", redact_text(&warning));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -436,7 +448,7 @@ fn cmd_export(args: &[String]) -> Result<ExitCode, String> {
         .map_err(|err| format!("no se pudo escribir {}: {err}", file.display()))?;
     eprintln!(
         "Aviso: {} contiene secretos en texto plano. Guárdalo en un lugar seguro y bórralo cuando termines.",
-        file.display()
+        redact_text(&file.display().to_string())
     );
     Ok(ExitCode::SUCCESS)
 }
@@ -489,19 +501,20 @@ fn cmd_sync_config(args: &[String]) -> Result<ExitCode, String> {
         save_sync_config(&config_path, &config).map_err(|err| err.to_string())?;
     }
     if has_flag(args, "--json") {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
-                "path": config_path.to_string_lossy(),
-                "enabled": config.enabled,
-                "relay_url": config.relay_url,
-                "auto_sync": config.auto_sync,
-                "token_configured": config.token.is_some(),
-            }))
-            .map_err(|err| err.to_string())?
-        );
+        let payload = serde_json::to_string_pretty(&serde_json::json!({
+            "path": config_path.to_string_lossy(),
+            "enabled": config.enabled,
+            "relay_url": config.relay_url,
+            "auto_sync": config.auto_sync,
+            "token_configured": config.token.is_some(),
+        }))
+        .map_err(|err| err.to_string())?;
+        println!("{}", redact_text(&payload));
     } else {
-        println!("Configuración de sync: {}", config_path.display());
+        println!(
+            "Configuración de sync: {}",
+            redact_text(&config_path.display().to_string())
+        );
         println!(
             "Estado: {}",
             if config.enabled {
@@ -510,7 +523,7 @@ fn cmd_sync_config(args: &[String]) -> Result<ExitCode, String> {
                 "desactivado"
             }
         );
-        println!("Relay: {}", config.relay_url);
+        println!("Relay: {}", redact_text(&config.relay_url));
         println!(
             "Sync automático: {}",
             if config.auto_sync { "sí" } else { "no" }
