@@ -4,7 +4,7 @@ Remotion project for the AgentVault launch video. Everything on screen is React,
 
 - **Output:** `../assets/video/agentvault-launch.mp4`
 - **Poster:** `../assets/video/agentvault-launch-poster.jpg`
-- **Format:** 1920×1080, 30 fps, 40 s, H.264 + AAC stereo
+- **Format:** 1920×1080, 30 fps, 40 s, H.264 + AAC stereo (CRF 19, under GitHub's 25 MB preview limit)
 - **Language:** English only, no voice-over
 
 ## Storyboard and beat grid
