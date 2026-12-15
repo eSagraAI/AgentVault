@@ -1,6 +1,7 @@
 use crate::theme::MotionExt as _;
 mod agents;
 mod auth;
+mod autofill;
 mod components;
 mod generator;
 mod import;
@@ -587,6 +588,7 @@ pub(crate) enum PaletteAction {
     OpenGenerator,
     ChangePassword,
     CopyMcpConfig,
+    Autofill,
     OpenItem(uuid::Uuid),
 }
 
@@ -767,10 +769,15 @@ pub struct AppView {
     pub(crate) settings_open: bool,
     pub(crate) keychain_available: bool,
     pub(crate) quitting: bool,
+    pub(crate) main_window: Option<gpui::AnyWindowHandle>,
+    pub(crate) tray: Option<crate::tray::TrayController>,
+    pub(crate) tray_error: Option<String>,
     pub(crate) update_available: Option<crate::update::AvailableUpdate>,
     pub(crate) update_checking: bool,
     pub(crate) update_installing: bool,
     pub(crate) update_message: Option<String>,
+    pub(crate) site_icons: crate::site_icons::SiteIconState,
+    pub(crate) autofill_picker: Option<autofill::AutofillPicker>,
 }
 
 impl AppView {
@@ -876,11 +883,17 @@ impl AppView {
             settings_open: false,
             keychain_available,
             quitting: false,
+            main_window: None,
+            tray: None,
+            tray_error: None,
             update_available: None,
             update_checking: false,
             update_installing: false,
             update_message: None,
+            site_icons: crate::site_icons::SiteIconState::default(),
+            autofill_picker: None,
         };
+        crate::autofill::start_global_hotkey();
 
         cx.spawn(async move |this, cx| {
             loop {
@@ -889,14 +902,22 @@ impl AppView {
                     match ipc_rx.try_recv() {
                         Ok(event) => events.push(event),
                         Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                        Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
                     }
                 }
-                if !events.is_empty()
+                let tray_actions = crate::tray::poll_events();
+                let hotkey_pressed = crate::autofill::poll_global_hotkey();
+                if (!events.is_empty() || !tray_actions.is_empty() || hotkey_pressed)
                     && this
                         .update(cx, |app, cx| {
                             for event in events {
                                 app.handle_ipc_request(event, cx);
+                            }
+                            for action in tray_actions {
+                                app.handle_tray_action(action, cx);
+                            }
+                            if hotkey_pressed {
+                                app.handle_autofill_hotkey(cx);
                             }
                         })
                         .is_err()
@@ -936,20 +957,22 @@ impl AppView {
     }
 
     pub(crate) fn observe_bounds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.main_window = Some(window.window_handle());
         let view = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             let Some(view) = view.upgrade() else {
                 return true;
             };
-            let (quitting, background) = {
+            let background = {
                 let app = view.read(cx);
-                (
+                should_background_on_close(
                     app.quitting,
-                    app.preferences.background_on_close && app.screen == Screen::Unlocked,
+                    app.preferences.background_on_close,
+                    app.screen,
                 )
             };
-            if background && !quitting {
-                window.minimize_window();
+            if background {
+                view.update(cx, |app, cx| app.hide_to_tray(window, cx));
                 false
             } else {
                 true
@@ -966,6 +989,78 @@ impl AppView {
                 cx.notify();
             }
         }));
+    }
+
+    pub(crate) fn hide_to_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tooltip = t(
+            "AgentVault — en segundo plano",
+            "AgentVault — running in background",
+        );
+        let tray_visible = if let Some(tray) = &self.tray {
+            match tray.set_visible(true, tooltip) {
+                Ok(()) => true,
+                Err(err) => {
+                    self.tray_error = Some(err);
+                    false
+                }
+            }
+        } else {
+            match crate::tray::TrayController::new() {
+                Ok(tray) => {
+                    let result = tray.set_visible(true, tooltip);
+                    self.tray = Some(tray);
+                    if let Err(err) = result {
+                        self.tray_error = Some(err);
+                        false
+                    } else {
+                        true
+                    }
+                }
+                Err(err) => {
+                    self.tray_error = Some(err);
+                    false
+                }
+            }
+        };
+        if !tray_visible {
+            window.minimize_window();
+            self.show_toast(
+                t(
+                    "No se pudo usar la bandeja del sistema; ventana minimizada.",
+                    "Could not use the system tray; window minimized.",
+                ),
+                cx,
+            );
+            return;
+        }
+        crate::tray::hide_window(window);
+        self.last_activity = std::time::Instant::now();
+        cx.notify();
+    }
+
+    pub(crate) fn show_from_tray(&mut self, cx: &mut Context<Self>) {
+        if let Some(tray) = &self.tray {
+            let _ = tray.set_visible(false, "AgentVault");
+        }
+        self.last_activity = std::time::Instant::now();
+        if let Some(handle) = self.main_window {
+            let _ = handle.update(cx, |_, window, cx| {
+                crate::tray::show_window(window);
+                cx.activate(true);
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn handle_tray_action(
+        &mut self,
+        action: crate::tray::TrayAction,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            crate::tray::TrayAction::Show => self.show_from_tray(cx),
+            crate::tray::TrayAction::Quit => self.quit_application(cx),
+        }
     }
 
     pub(crate) fn compact_layout(&self) -> bool {
@@ -1274,7 +1369,7 @@ impl AppView {
                                     keychain_secret.as_ref().map(|secret| secret.as_str()),
                                     cx,
                                 );
-                                app.on_unlocked(session);
+                                app.on_unlocked(session, cx);
                             }
                             Err(err) => app.error = Some(friendly_error(&err)),
                         }
@@ -1322,7 +1417,7 @@ impl AppView {
                                     keychain_secret.as_ref().map(|secret| secret.as_str()),
                                     cx,
                                 );
-                                app.on_unlocked(session);
+                                app.on_unlocked(session, cx);
                             }
                             Err(err) => app.error = Some(friendly_error(&err)),
                         }
@@ -1383,7 +1478,7 @@ impl AppView {
         }
     }
 
-    fn on_unlocked(&mut self, mut session: VaultSession) {
+    fn on_unlocked(&mut self, mut session: VaultSession, cx: &mut Context<Self>) {
         let purged =
             session.purge_expired_trash(self.preferences.trash_retention_days, chrono::Utc::now());
         if purged > 0 {
@@ -1406,11 +1501,14 @@ impl AppView {
         self.trash_confirm = None;
         self.generator = None;
         self.change_password = None;
+        self.autofill_picker = None;
         self.last_target = None;
         self.grants.clear();
         self.session = Some(session);
         self.screen = Screen::Unlocked;
         self.last_activity = std::time::Instant::now();
+        self.site_icons.failed.clear();
+        self.queue_site_icons(cx);
     }
 
     pub(crate) fn toggle_locale(&mut self, cx: &mut Context<Self>) {
@@ -1430,6 +1528,12 @@ impl AppView {
     pub(crate) fn lock_vault(&mut self, cx: &mut Context<Self>) {
         self.deny_all_pending_on_lock(cx);
         self.grants.clear();
+        self.autofill_picker = None;
+        self.site_icons.generation = self.site_icons.generation.wrapping_add(1);
+        self.site_icons.images.clear();
+        self.site_icons.queue.clear();
+        self.site_icons.queued.clear();
+        self.site_icons.failed.clear();
         self.session = None;
         self.password.zeroize();
         self.password.clear();
@@ -1501,6 +1605,7 @@ impl AppView {
                 self.selected_filter = Filter::All;
                 self.search_query.clear();
                 self.reveal_current = false;
+                self.queue_site_icons(cx);
                 self.show_toast(
                     match purpose {
                         ModalPurpose::Create => t("Elemento guardado.", "Item saved."),
@@ -1676,13 +1781,26 @@ impl AppView {
             }
         }
 
-        let commands: [(&str, &str, &'static str, u32, PaletteAction); 11] = [
+        let commands: [(&str, &str, &'static str, u32, PaletteAction); 12] = [
             (
                 t("Nuevo acceso", "New login"),
                 t("Crear un acceso nuevo", "Create a new login"),
                 "icons/plus.svg",
                 theme::mint(),
                 PaletteAction::NewLogin,
+            ),
+            (
+                t(
+                    "Autocompletar en la última ventana",
+                    "Autofill into last window",
+                ),
+                t(
+                    "Elegir un login e insertarlo sin portapapeles",
+                    "Pick a login and insert it without the clipboard",
+                ),
+                "icons/spark.svg",
+                theme::mint(),
+                PaletteAction::Autofill,
             ),
             (
                 t("Ver resumen", "View overview"),
@@ -1828,6 +1946,7 @@ impl AppView {
             PaletteAction::OpenGenerator => self.open_generator(window, cx),
             PaletteAction::ChangePassword => self.open_change_password(window, cx),
             PaletteAction::CopyMcpConfig => self.copy_mcp_config(cx),
+            PaletteAction::Autofill => self.autofill_recent_target(cx),
             PaletteAction::OpenItem(id) => self.open_item(id, cx),
         }
         window.focus(&self.focus_handle, cx);
@@ -1930,6 +2049,10 @@ impl AppView {
         let key = keystroke.key.as_str();
         let secondary = keystroke.modifiers.control || keystroke.modifiers.platform;
         if self.handle_approval_key(key, secondary, cx) {
+            return;
+        }
+        if self.autofill_picker.is_some() {
+            self.handle_autofill_picker_key(key, cx);
             return;
         }
         if self.confirm_delete.is_some() {
@@ -2287,7 +2410,7 @@ impl Render for AppView {
             body = body.child(self.render_command_palette(cx));
         }
         if self.modal.is_some() {
-            body = body.child(self.render_modal(cx));
+            body = body.child(self.render_modal(window, cx));
         }
         if self.confirm_delete.is_some() {
             body = body.child(self.render_delete_confirm(cx));
@@ -2310,12 +2433,19 @@ impl Render for AppView {
         if self.import_wizard.is_some() {
             body = body.child(self.render_import_wizard(cx));
         }
+        if self.autofill_picker.is_some() {
+            body = body.child(self.render_autofill_picker(cx));
+        }
         if let Some(toast) = self.toast.as_ref() {
             body = body.child(self.render_toast(toast));
         }
         root = root.child(stage.child(body));
         root
     }
+}
+
+fn should_background_on_close(quitting: bool, background_on_close: bool, screen: Screen) -> bool {
+    !quitting && background_on_close && screen == Screen::Unlocked
 }
 
 #[cfg(target_os = "windows")]
@@ -2416,6 +2546,14 @@ mod ui_tests {
 
     const TEST_MASTER_PASSWORD: &str = "CorrectHorse!2026";
 
+    #[test]
+    fn close_to_tray_respects_quit_and_preferences() {
+        assert!(should_background_on_close(false, true, Screen::Unlocked));
+        assert!(!should_background_on_close(false, false, Screen::Unlocked));
+        assert!(!should_background_on_close(true, true, Screen::Unlocked));
+        assert!(!should_background_on_close(false, true, Screen::Locked));
+    }
+
     #[gpui::test]
     async fn wizard_settings_trash_and_overlays_render(cx: &mut gpui::TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
@@ -2481,6 +2619,41 @@ mod ui_tests {
         assert_eq!(saved.theme, ThemePreference::Dark);
         assert_eq!(saved.auto_lock_secs, 120);
         assert!(saved.background_on_close);
+        assert!(saved.fetch_site_icons);
+
+        app.update(&mut vcx, |app, cx| {
+            app.set_fetch_site_icons_pref(false, cx);
+            app.refresh_site_icons(cx);
+        });
+        assert!(
+            !av_core::load_preferences(&preferences_path)
+                .unwrap()
+                .fetch_site_icons
+        );
+        app.update(&mut vcx, |app, cx| {
+            app.set_fetch_site_icons_pref(true, cx);
+        });
+        assert!(
+            av_core::load_preferences(&preferences_path)
+                .unwrap()
+                .fetch_site_icons
+        );
+        app.update(&mut vcx, |app, cx| {
+            app.set_autofill_enabled_pref(false, cx);
+        });
+        assert!(
+            !av_core::load_preferences(&preferences_path)
+                .unwrap()
+                .autofill_enabled
+        );
+        app.update(&mut vcx, |app, cx| {
+            app.set_autofill_enabled_pref(true, cx);
+        });
+        assert!(
+            av_core::load_preferences(&preferences_path)
+                .unwrap()
+                .autofill_enabled
+        );
 
         app.update(&mut vcx, |app, cx| {
             app.set_sync_auto_pref(true, cx);
@@ -2576,6 +2749,32 @@ mod ui_tests {
 
         app.update(&mut vcx, |app, cx| {
             app.generator = None;
+            cx.notify();
+        });
+
+        app.update(&mut vcx, |app, cx| {
+            app.autofill_picker = Some(autofill::AutofillPicker {
+                target: crate::typing::WindowTarget {
+                    hwnd: 1,
+                    title: "Example login - Browser".to_string(),
+                    native_id: String::new(),
+                    process_id: 1,
+                    app_name: "chrome.exe".to_string(),
+                },
+                candidates: vec![crate::autofill::AutofillCandidate {
+                    id: uuid::Uuid::new_v4(),
+                    title: "Example".to_string(),
+                    subtitle: "demo@example.com".to_string(),
+                    score: 120,
+                    favorite: true,
+                }],
+                selected: 0,
+            });
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        app.update(&mut vcx, |app, cx| {
+            app.autofill_picker = None;
             cx.notify();
         });
 

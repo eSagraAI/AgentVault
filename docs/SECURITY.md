@@ -11,7 +11,7 @@
 | Robo del archivo `vault.avault` | Cifrado autenticado del payload con DEK aleatoria; la DEK viaja en disco envuelta con KEK derivada de la contraseña maestra mediante Argon2id. |
 | Fuerza bruta offline | Argon2id memory-hard (64 MiB, 3 pasadas, 4 hilos por defecto), sal única de 16 bytes por bóveda/recambio; parámetros guardados y validados en cabecera. |
 | Manipulación del archivo | XChaCha20-Poly1305 con AAD que liga formato, versión, `vault_id`, parámetros KDF/sal y la clave envuelta; escritura atómica; sin distinguir contraseña incorrecta de manipulación. |
-| Fuga por logs, `Debug` o errores | `SecretString` redacta `Debug`; errores no incluyen secretos; el servidor MCP no imprime nada por stdout salvo JSON-RPC. |
+| Fuga por logs, `Debug` o errores | `SecretString` redacta `Debug`; errores no incluyen secretos; el servidor MCP no imprime nada por stdout salvo JSON-RPC; toda salida hacia agentes/CLI se pasa por un redactor defensivo que sustituye credenciales por `[REDACTED:SECRET_TOKEN]`. |
 | Fuga en memoria al bloquear | DEK/KEK en `Zeroizing<[u8; 32]>`; `SecretString` zeroiza en `Drop`; al bloquear se descarta la sesión y se limpia el formulario. |
 | Exfiltración vía agentes | **Los agentes nunca reciben secretos**: `item_detail` redacta siempre los campos secretos y no existe ningún `AppResponse` que transporte un valor secreto. `use_secret` solo pide a la app copiar/insertar un campo tras aprobación humana y TTL; devuelve una confirmación sin valor. |
 | Fuga por portapapeles | Copia explícita (usuario o `use_secret` aprobado); los secretos se borran a los 20 s si el portapapeles sigue conteniendo el valor; aviso visible. |
@@ -117,7 +117,23 @@
 - Auditoría local en `vault.audit.jsonl`: timestamp, cliente, tool, item id, resultado (`pending`, `allowed`, `denied`, `expired`, `locked`, `error`); nunca valores secretos. El historial se muestra en la UI y se limita a 200 entradas en memoria.
 - El toggle global de **Actividad de agentes** desactiva todas las operaciones salvo estado/bloqueo/generación offline.
 
-### 4.3 MCP remoto opcional (Streamable HTTP)
+### 4.3 Redacción defensiva de salida
+
+Además del invariante de que los agentes nunca reciben secretos, todas las cadenas que cruzan una frontera de confianza pasan por `av_core::redact` como segunda barrera:
+
+- **Marcador único**: cualquier valor detectado se sustituye por `[REDACTED:SECRET_TOKEN]`. La función es idempotente: un marcador existente no se vuelve a redactar.
+- **Formatos reconocidos**: tokens con prefijos habituales (OpenAI/Stripe `sk-`, GitHub `ghp_`/`github_pat_`, Slack `xoxb-`, AWS `AKIA`/`ASIA`, Google `AIza`/`ya29.`, JWT `eyJ…`), cabeceras `Bearer`/`Basic`, bloques PEM de clave privada y credenciales embebidas en URLs (`scheme://user:pass@host`).
+- **Valores etiquetados**: `password=`, `API_KEY=...`, `"api_key": "..."`, `?access_token=...`, `set-cookie`, `authorization`, etc. Se conserva la etiqueta y se sustituye solo el valor.
+- **Codificaciones comunes**: percent-encoding, base64/base64url y hex se decodifican para comprobar si ocultan un secreto reconocible y, si es así, se redacta el token codificado completo. `Redactor` registra además valores secretos conocidos (de la bóveda desbloqueada) con sus variantes URL-encoded, JSON-escaped, base64/base64url y hex.
+- **Dónde se aplica**:
+  - `av-ipc::item_detail` redacta título, subtítulo, etiquetas y campos planos antes de construir el DTO.
+  - `av-app` redacta todas las respuestas de agentes justo antes de enviarlas por IPC usando el `Redactor` de la bóveda desbloqueada (elemento/lista afectados; todos los secretos en errores), además de entradas de auditoría, nombre de cliente y motivo de aprobación.
+  - `av-mcp` redacta metadatos de `search_items`/`list_items`/`get_item`, mensajes de `vault_status`, errores del puente y diagnósticos de stderr.
+  - `av-cli` redacta errores, diagnósticos, estado, doctor, avisos de importación y salida de configuración/sync.
+- **Excepciones deliberadas**: `av generate` y `av export` conservan su salida funcional (el usuario pidió explícitamente un secreto nuevo o una exportación en texto plano), y la respuesta de `generate_password`/`generate_passphrase` de MCP no se redacta porque su propósito es devolver un secreto recién generado. Los secretos almacenados nunca se devuelven por MCP.
+- **Límites**: un secreto arbitrario sin patrón reconocible solo se redacta si está registrado en `Redactor` (p. ej. desde la bóveda) o aparece en un formato etiquetado/codificado reconocible; texto libre con contraseñas cortas o sin estructura no se puede distinguir de una palabra normal. La primera barrera sigue siendo no exponer secretos en el diseño.
+
+### 4.4 MCP remoto opcional (Streamable HTTP)
 
 - Por defecto el MCP solo usa stdio y el puente IPC local. El modo remoto se activa explícitamente en **Ajustes → MCP y agentes remotos** o con `agentvault-mcp --http`.
 - El listener HTTP escucha exclusivamente en `127.0.0.1:8788/mcp`. Para agentes remotos (Muse, Rockbot, etc.) se publica con `tailscale serve --https=8443` (solo tailnet) o Cloudflare Tunnel (+ Cloudflare Access recomendado).
@@ -133,6 +149,14 @@
 - `copy_value` copia el valor real aunque esté enmascarado; secretos muestran toast "Secreto copiado · se borrará en 20 s"; a los 20 s se limpia el portapapeles solo si sigue conteniendo exactamente el valor copiado.
 - Limitación: si otra app leyó el portapapeles antes de la limpieza, no hay protección posible.
 - No se copia nada automáticamente sin acción del usuario o aprobación de agente.
+
+### 5.1 Autocompletado inteligente
+
+- El matching de candidatos es 100 % local y usa solo metadatos no secretos: título de la ventana externa, nombre del proceso y título/URLs/etiqueta de los logins. No consulta servicios externos ni envía el contenido enfocado a la red.
+- El autocompletado solo se activa por una acción explícita del usuario: botón **Autocompletar**, entrada de la command palette o atajo global `Ctrl+Shift+L` en Windows. El ajuste **Autocompletado** (activado por defecto) permite desactivarlo por completo.
+- Antes de insertar se exige una coincidencia local inequívoca; si hay varias coincidencias o ninguna supera el umbral, la app muestra un selector para que el usuario elija. Nunca se elige automáticamente entre credenciales ambiguas.
+- La inserción reutiliza la ruta directa (`SendInput` en Windows, `enigo` con verificación de foco en macOS/Linux X11): usuario, `Tab` y contraseña sin portapapeles. Si la ventana destino cambia o no puede enfocarse, falla cerrado con un aviso en la app.
+- El atajo global se registra con `RegisterHotKey` y solo actúa cuando una ventana externa tiene el foco; si AgentVault está bloqueada, muestra la pantalla de desbloqueo en lugar de insertar nada.
 
 ## 6. Generadores y TOTP
 
@@ -151,7 +175,8 @@
 ## 8. Privacidad y red
 
 - Sin telemetría ni analytics.
-- La app solo hace peticiones de red si el usuario activa la comprobación de GitHub Releases o configura un relay de sync; `av-core` no abre red salvo en `av_core::sync` cuando se invoca explícitamente.
+- La app solo hace peticiones de red para: comprobar GitHub Releases (configurable, activo por defecto), sincronizar con el relay configurado y descargar iconos de sitios de los logins (configurable, activo por defecto). `av-core` no abre red salvo en `av_core::sync` cuando se invoca explícitamente; la extracción del host para iconos es pura y sin red.
+- **Iconos de sitios**: la descarga va directamente al dominio del login o a los recursos de icono declarados por su propia página (`<link rel="icon">`), nunca a un servicio de favicons de terceros. Solo HTTPS, hosts y resoluciones DNS públicas (se rechazan loopback, IPs privadas, link-local, CGNAT, benchmarking y documentación), sin cookies, autenticación ni redirecciones, con timeout de 4 s y máximo 512 KB. Solo se aceptan imágenes raster que se decodifican, recortan a 64×64 y re-codifican como PNG (se rechaza SVG remoto). La caché vive junto a la bóveda como `icons/<sha256(host)>.png` (el nombre no revela el dominio) y se puede desactivar en **Ajustes → Iconos de sitios**.
 - `av-mcp` y el puente IPC local no usan red; `rmcp` está limitado a `server`, `transport-io`, `macros`, `base64`.
 - El canal interproceso de agentes es el endpoint local del usuario (named pipe / Unix socket).
 
@@ -176,4 +201,5 @@ Proyecto open source. Si detectas una vulnerabilidad, evita publicar detalles ex
 - [ ] ¿Nueva herramienta MCP? → scope mínimo, sin secretos en descripción/logs; si usa secretos, solo vía aprobación y sin devolver el valor; test de denegación y de no fuga.
 - [ ] ¿Se preserva la escritura atómica y los permisos?
 - [ ] ¿Tests sin secretos reales ni red?
+- [ ] ¿Nueva petición de red? → justificar origen directo, validar host público, aplicar timeouts/límites y no enviar secretos ni cookies.
 - [ ] ¿Un cambio de sync deja claro que el relay solo ve ciphertext y metadatos? ¿Los tests no envían secretos en claro ni aceptan ETags obsoletos?

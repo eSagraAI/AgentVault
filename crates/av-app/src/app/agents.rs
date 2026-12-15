@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use av_core::ItemData;
+use av_core::{ItemData, Redactor, redact_text};
 use av_ipc::{
     AgentAuditEntry, AgentScope, AppError, AppRequest, AppResponse, SecretAction,
     VaultStatusPayload, item_detail, secret_fields, transport::IncomingRequest,
@@ -71,6 +71,12 @@ pub(crate) fn load_audit_log(vault_path: &Path) -> Vec<AgentAuditEntry> {
     let mut entries: Vec<AgentAuditEntry> = text
         .lines()
         .filter_map(|line| serde_json::from_str::<AgentAuditEntry>(line).ok())
+        .map(|mut entry| {
+            entry.client = redact_text(&entry.client);
+            entry.tool = redact_text(&entry.tool);
+            entry.outcome = redact_text(&entry.outcome);
+            entry
+        })
         .collect();
     entries.reverse();
     entries.truncate(200);
@@ -118,6 +124,68 @@ fn error_response(code: &str, message: impl Into<String>) -> AppResponse {
     })
 }
 
+/// Scrubs every string in an agent-facing response immediately before it
+/// leaves the desktop app. Known vault secret values and their common
+/// encodings are removed first, then pattern-based redaction runs. The
+/// generated-password response is intentionally untouched: it is a brand-new
+/// secret returned by the `generate_password` tool, not a stored vault value.
+fn sanitize_agent_response(response: AppResponse, redactor: &Redactor) -> AppResponse {
+    match response {
+        AppResponse::Error(mut error) => {
+            error.code = redactor.redact(&error.code);
+            error.message = redactor.redact(&error.message);
+            AppResponse::Error(error)
+        }
+        AppResponse::Status(mut status) => {
+            status.vault_path = redactor.redact(&status.vault_path);
+            status.vault_name = status
+                .vault_name
+                .as_deref()
+                .map(|name| redactor.redact(name));
+            AppResponse::Status(status)
+        }
+        AppResponse::Items(items) => AppResponse::Items(
+            items
+                .into_iter()
+                .map(|mut item| {
+                    item.title = redactor.redact(&item.title);
+                    item.subtitle = item.subtitle.as_deref().map(|value| redactor.redact(value));
+                    item.site = item.site.as_deref().map(|value| redactor.redact(value));
+                    item.tags = item.tags.iter().map(|tag| redactor.redact(tag)).collect();
+                    item
+                })
+                .collect(),
+        ),
+        AppResponse::Item(mut detail) => {
+            detail.title = redactor.redact(&detail.title);
+            detail.subtitle = detail
+                .subtitle
+                .as_deref()
+                .map(|value| redactor.redact(value));
+            detail.tags = detail.tags.iter().map(|tag| redactor.redact(tag)).collect();
+            detail.notes = detail.notes.as_deref().map(|value| redactor.redact(value));
+            for field in &mut detail.fields {
+                field.name = redactor.redact(&field.name);
+                field.label = redactor.redact(&field.label);
+                field.value = field.value.as_deref().map(|value| redactor.redact(value));
+            }
+            AppResponse::Item(detail)
+        }
+        AppResponse::SecretUsed {
+            id,
+            field,
+            action,
+            clipboard_clear_seconds,
+        } => AppResponse::SecretUsed {
+            id,
+            field: redactor.redact(&field),
+            action: redactor.redact(&action),
+            clipboard_clear_seconds,
+        },
+        other => other,
+    }
+}
+
 fn tool_for_request(request: &AppRequest) -> &'static str {
     match request {
         AppRequest::Hello { .. } => "hello",
@@ -148,6 +216,41 @@ fn field_label(field: &str) -> String {
 }
 
 impl AppView {
+    fn redactor_for_items(&self, ids: &[Uuid]) -> Redactor {
+        let Some(session) = self.session.as_ref() else {
+            return Redactor::new();
+        };
+        if ids.is_empty() {
+            return Redactor::from_vault(session.vault());
+        }
+        let mut redactor = Redactor::new();
+        for item in &session.vault().items {
+            if ids.contains(&item.id) {
+                redactor.register_item(item);
+            }
+        }
+        redactor
+    }
+
+    fn sanitize_response(&self, response: AppResponse) -> AppResponse {
+        if matches!(
+            &response,
+            AppResponse::Hello { .. }
+                | AppResponse::Health(_)
+                | AppResponse::GeneratedPassword { .. }
+        ) {
+            return response;
+        }
+        let ids: Vec<Uuid> = match &response {
+            AppResponse::Items(items) => items.iter().map(|item| item.id).collect(),
+            AppResponse::Item(detail) => vec![detail.id],
+            AppResponse::SecretUsed { id, .. } => vec![*id],
+            _ => Vec::new(),
+        };
+        let redactor = self.redactor_for_items(&ids);
+        sanitize_agent_response(response, &redactor)
+    }
+
     pub(crate) fn record_audit(
         &mut self,
         client: String,
@@ -157,10 +260,10 @@ impl AppView {
     ) {
         let entry = AgentAuditEntry {
             timestamp: Utc::now(),
-            client,
-            tool: tool.to_string(),
+            client: redact_text(&client),
+            tool: redact_text(tool),
             item_id,
-            outcome: outcome.to_string(),
+            outcome: redact_text(outcome),
         };
         push_audit_file(&self.vault_path, &entry);
         self.audit_log.insert(0, entry);
@@ -178,6 +281,7 @@ impl AppView {
         outcome: &str,
         cx: &mut Context<Self>,
     ) {
+        let response = self.sanitize_response(response);
         self.record_audit(client.to_string(), tool, item_id, outcome);
         let _ = respond.try_send(response);
         cx.notify();
@@ -250,6 +354,13 @@ impl AppView {
         respond: mpsc::SyncSender<AppResponse>,
         cx: &mut Context<Self>,
     ) {
+        let redactor = self.redactor_for_items(&[item_id]);
+        let client_name = redactor.redact(&client_name);
+        let item_title = redactor.redact(&item_title);
+        let reason = reason
+            .map(|reason| redactor.redact(reason.trim()))
+            .map(|reason| reason.chars().take(220).collect::<String>())
+            .filter(|reason| !reason.is_empty());
         self.record_audit(client_name.clone(), tool, Some(item_id), "pending");
         self.pending_approvals.push_back(PendingApproval {
             client_name,
@@ -258,9 +369,7 @@ impl AppView {
             item_id,
             item_title,
             field_label,
-            reason: reason
-                .map(|reason| reason.trim().chars().take(220).collect::<String>())
-                .filter(|reason| !reason.is_empty()),
+            reason,
             scope,
             secret_action,
             target,
@@ -286,6 +395,7 @@ impl AppView {
             respond,
             ..
         } = event;
+        let client_name = redact_text(&client_name);
         let tool = tool_for_request(&request);
 
         if !self.agent_access_enabled
@@ -992,6 +1102,7 @@ impl AppView {
 
         div()
             .id("approval-backdrop")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()
@@ -1387,4 +1498,88 @@ fn approval_detail_row(label: &'static str, value: String) -> AnyElement {
                 .child(value),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use av_core::{ItemKind, ItemSummary, REDACTED_SECRET};
+
+    #[test]
+    fn sanitize_agent_response_redacts_known_values_and_patterns() {
+        let mut redactor = Redactor::new();
+        redactor.register_secret("hunter2-uncommon");
+
+        let error = sanitize_agent_response(
+            AppResponse::Error(AppError {
+                code: "upstream".to_string(),
+                message: format!(
+                    "leaked hunter2-uncommon and {}",
+                    concat!("sk-", "live-1234567890abcdef")
+                ),
+            }),
+            &redactor,
+        );
+        let AppResponse::Error(error) = error else {
+            panic!("expected error response");
+        };
+        assert!(!error.message.contains("hunter2-uncommon"));
+        assert!(
+            !error
+                .message
+                .contains(concat!("sk-", "live-1234567890abcdef"))
+        );
+        assert_eq!(error.message.matches(REDACTED_SECRET).count(), 2);
+
+        let items = sanitize_agent_response(
+            AppResponse::Items(vec![ItemSummary {
+                id: Uuid::nil(),
+                title: "hunter2-uncommon".to_string(),
+                kind: ItemKind::Login,
+                subtitle: Some(format!(
+                    "token={}",
+                    concat!("ghp_", "abcdefghijklmnopqrstuvwxyz123456")
+                )),
+                site: None,
+                favorite: false,
+                tags: vec!["hunter2-uncommon".to_string()],
+                updated_at: Utc::now(),
+            }]),
+            &redactor,
+        );
+        let AppResponse::Items(items) = items else {
+            panic!("expected items response");
+        };
+        assert!(!items[0].title.contains("hunter2-uncommon"));
+        assert!(
+            !items[0]
+                .subtitle
+                .as_deref()
+                .unwrap()
+                .contains(concat!("ghp_", "abcdefghijklmnopqrstuvwxyz123456"))
+        );
+        assert!(!items[0].tags[0].contains("hunter2-uncommon"));
+    }
+
+    #[test]
+    fn generated_password_response_is_not_redacted() {
+        let redactor = Redactor::new();
+        let generated = concat!("AbCdEfGhIjKlMnOpQrStUvWx", "12345678").to_string();
+        let mut payload = serde_json::Map::new();
+        payload.insert(
+            "password".to_string(),
+            serde_json::Value::String(generated.clone()),
+        );
+        payload.insert("entropy_bits".to_string(), serde_json::json!(150.0));
+        let response: AppResponse = serde_json::from_value(serde_json::json!({
+            "kind": "generated_password",
+            "data": serde_json::Value::Object(payload),
+        }))
+        .expect("valid generated password response");
+        let response = sanitize_agent_response(response, &redactor);
+        let AppResponse::GeneratedPassword { password, .. } = response else {
+            panic!("expected generated password response");
+        };
+        assert_eq!(password, generated);
+    }
 }

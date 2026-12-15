@@ -72,6 +72,10 @@ pub struct AppPreferences {
     pub check_updates: bool,
     /// Download and install updates automatically when detected (opt-in).
     pub auto_update: bool,
+    /// Fetch website icons directly from saved login origins and cache them.
+    pub fetch_site_icons: bool,
+    /// Enable smart autofill from the focused browser or application.
+    pub autofill_enabled: bool,
 }
 
 impl Default for AppPreferences {
@@ -87,6 +91,8 @@ impl Default for AppPreferences {
             background_on_close: false,
             check_updates: true,
             auto_update: false,
+            fetch_site_icons: true,
+            autofill_enabled: true,
         }
     }
 }
@@ -172,6 +178,8 @@ mod tests {
         assert!(!prefs.background_on_close);
         assert!(prefs.check_updates);
         assert!(!prefs.auto_update);
+        assert!(prefs.fetch_site_icons);
+        assert!(prefs.autofill_enabled);
         assert_eq!(prefs.theme, ThemePreference::Dark);
         assert_eq!(prefs.language, LanguagePreference::Auto);
     }
@@ -197,6 +205,8 @@ mod tests {
             background_on_close: true,
             check_updates: false,
             auto_update: true,
+            fetch_site_icons: false,
+            autofill_enabled: false,
             ..AppPreferences::default()
         };
         save_preferences(&path, &prefs).unwrap();
@@ -210,6 +220,8 @@ mod tests {
         assert!(loaded.background_on_close);
         assert!(!loaded.check_updates);
         assert!(loaded.auto_update);
+        assert!(!loaded.fetch_site_icons);
+        assert!(!loaded.autofill_enabled);
 
         prefs.auto_lock_secs = 0;
         save_preferences(&path, &prefs).unwrap();

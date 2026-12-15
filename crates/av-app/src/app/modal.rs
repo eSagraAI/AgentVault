@@ -3,24 +3,26 @@ use std::time::Duration;
 
 use av_core::{ItemKind, PasswordOptions, generate_password};
 use gpui::{
-    Animation, AnyElement, Context, CursorStyle, MouseButton, SharedString, div, ease_out_quint,
-    prelude::*, px, rgb,
+    Animation, AnyElement, Context, CursorStyle, MouseButton, SharedString, TextRun, Window, div,
+    ease_out_quint, font, prelude::*, px, rgb,
 };
 
 use super::{AppView, Field, ModalPurpose, components};
 use crate::{i18n::t, t_fmt, theme};
 
 impl AppView {
-    pub(super) fn render_modal(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_modal(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(modal) = self.modal.as_ref() else {
             return div().into_any_element();
         };
         let stack_fields = self.viewport_width < 960.0 || self.short_layout();
-        let card_width = if stack_fields { 480.0 } else { 600.0 };
+        let card_width: f32 = if stack_fields { 480.0 } else { 600.0 };
         let card_gap = if self.short_layout() { 13.0 } else { 16.0 };
         let card_pad = if self.short_layout() { 22.0 } else { 28.0 };
+        let text_width_base = (card_width - card_pad * 2.0 - 50.0).max(120.0);
 
         let title_field = modal_field(
+            window,
             t("TÍTULO", "TITLE"),
             SharedString::from("modal-title"),
             &modal.title,
@@ -36,6 +38,7 @@ impl AppView {
             false,
             false,
             None,
+            text_width_base,
             cx,
         );
 
@@ -138,7 +141,15 @@ impl AppView {
                         }),
                     ));
                 }
+                let has_suffix = field.key == "password" || field.secret;
+                let suffix_width: f32 = match (field.key == "password", field.secret) {
+                    (true, true) => 140.0,
+                    (true, false) => 100.0,
+                    (false, true) => 44.0,
+                    (false, false) => 0.0,
+                };
                 modal_field(
+                    window,
                     field.label,
                     SharedString::from(format!("modal-field-{index}")),
                     &field.value,
@@ -150,13 +161,15 @@ impl AppView {
                     field.secret,
                     modal.show_secrets,
                     field.multiline,
-                    Some(suffix.into_any_element()),
+                    has_suffix.then(|| suffix.into_any_element()),
+                    (text_width_base - suffix_width).max(96.0),
                     cx,
                 )
             })
             .collect();
 
         let tags_field = modal_field(
+            window,
             t(
                 "ETIQUETAS (OPCIONAL, SEPARADAS POR COMAS)",
                 "TAGS (OPTIONAL, COMMA-SEPARATED)",
@@ -172,9 +185,11 @@ impl AppView {
             false,
             false,
             None,
+            text_width_base,
             cx,
         );
         let notes_field = modal_field(
+            window,
             t("NOTAS (OPCIONAL)", "NOTES (OPTIONAL)"),
             SharedString::from("modal-notes"),
             &modal.notes,
@@ -187,6 +202,7 @@ impl AppView {
             false,
             true,
             None,
+            text_width_base,
             cx,
         );
 
@@ -276,7 +292,13 @@ impl AppView {
                             .flex()
                             .items_center()
                             .gap(px(13.0))
-                            .child(components::kind_tile(modal.kind, 44.0))
+                            .child(components::item_tile(
+                                modal.kind,
+                                None,
+                                &modal.title,
+                                None,
+                                44.0,
+                            ))
                             .child(
                                 div()
                                     .flex()
@@ -357,6 +379,7 @@ impl AppView {
 
         div()
             .id("modal-backdrop")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()
@@ -468,6 +491,7 @@ impl AppView {
 
         div()
             .id("delete-backdrop")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()
@@ -538,6 +562,7 @@ fn generate_button(index: usize, cx: &mut Context<AppView>) -> AnyElement {
 
 #[allow(clippy::too_many_arguments)]
 fn modal_field(
+    window: &Window,
     label: &'static str,
     id: impl Into<SharedString>,
     value: &str,
@@ -550,14 +575,22 @@ fn modal_field(
     show_secret: bool,
     multiline: bool,
     suffix: Option<AnyElement>,
+    text_width: f32,
     cx: &mut Context<AppView>,
 ) -> AnyElement {
     let display_text = if placeholder_mode || value.is_empty() {
         None
-    } else if secret && !show_secret {
-        Some("•".repeat(value.chars().count()))
     } else {
-        Some(value.to_string())
+        let text = if secret && !show_secret {
+            "•".repeat(value.chars().count())
+        } else {
+            value.to_string()
+        };
+        Some(if !multiline && active {
+            visible_tail(window, &text, text_width)
+        } else {
+            text
+        })
     };
     let display: AnyElement = match display_text {
         None => div()
@@ -628,4 +661,49 @@ fn modal_field(
         .child(components::field_label(label))
         .child(shell)
         .into_any_element()
+}
+
+fn measure_line_width(window: &Window, text: &str) -> f32 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    let normalized: String = text
+        .chars()
+        .map(|ch| if ch == '\n' || ch == '\r' { ' ' } else { ch })
+        .collect();
+    let run = TextRun {
+        len: normalized.len(),
+        font: font(theme::ui_font()),
+        color: theme::hsla(theme::text(), 1.0),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(SharedString::from(normalized), px(14.0), &[run], None)
+        .width()
+        .as_f32()
+}
+
+fn visible_tail(window: &Window, text: &str, max_width: f32) -> String {
+    if measure_line_width(window, text) <= max_width {
+        return text.to_string();
+    }
+    let ellipsis = "…";
+    let budget = (max_width - measure_line_width(window, ellipsis) - 4.0).max(0.0);
+    let chars: Vec<char> = text.chars().collect();
+    let (mut lo, mut hi) = (0usize, chars.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        let candidate: String = chars[mid..].iter().collect();
+        if measure_line_width(window, &candidate) <= budget {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    let mut result = String::from(ellipsis);
+    result.extend(&chars[lo..]);
+    result
 }

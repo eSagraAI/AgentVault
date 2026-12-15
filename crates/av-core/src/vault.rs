@@ -499,6 +499,11 @@ impl VaultSession {
         self.vault.items.iter().find(|item| item.id == id)
     }
 
+    /// Returns all active (non-trashed) items.
+    pub fn items(&self) -> &[Item] {
+        &self.vault.items
+    }
+
     /// Lists non-secret summaries sorted by favorites and title.
     pub fn list_summaries(&self) -> Vec<ItemSummary> {
         self.search("")

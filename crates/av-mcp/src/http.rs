@@ -206,7 +206,10 @@ pub fn spawn_http_server(config: HttpServerConfig) -> Result<HttpServerHandle, S
             {
                 Ok(runtime) => runtime,
                 Err(err) => {
-                    eprintln!("agentvault-mcp: no se pudo crear el runtime HTTP: {err}");
+                    eprintln!(
+                        "agentvault-mcp: no se pudo crear el runtime HTTP: {}",
+                        av_core::redact_text(&err.to_string())
+                    );
                     return;
                 }
             };
@@ -214,7 +217,10 @@ pub fn spawn_http_server(config: HttpServerConfig) -> Result<HttpServerHandle, S
                 let listener = match tokio::net::TcpListener::from_std(std_listener) {
                     Ok(listener) => listener,
                     Err(err) => {
-                        eprintln!("agentvault-mcp: listener HTTP inválido: {err}");
+                        eprintln!(
+                            "agentvault-mcp: listener HTTP inválido: {}",
+                            av_core::redact_text(&err.to_string())
+                        );
                         return;
                     }
                 };
@@ -226,7 +232,10 @@ pub fn spawn_http_server(config: HttpServerConfig) -> Result<HttpServerHandle, S
                     .with_graceful_shutdown(shutdown)
                     .await
                 {
-                    eprintln!("agentvault-mcp: servidor HTTP detenido con error: {err}");
+                    eprintln!(
+                        "agentvault-mcp: servidor HTTP detenido con error: {}",
+                        av_core::redact_text(&err.to_string())
+                    );
                 }
             });
         })

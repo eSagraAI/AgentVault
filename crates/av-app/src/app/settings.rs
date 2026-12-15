@@ -501,6 +501,7 @@ impl AppView {
 
         div()
             .id("change-password-backdrop")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()
@@ -571,6 +572,9 @@ impl AppView {
     ) {
         self.preferences.language = language;
         crate::i18n::apply_language(language);
+        if let Some(tray) = &self.tray {
+            tray.refresh_labels();
+        }
         self.persist_preferences(cx);
         cx.notify();
     }
@@ -607,6 +611,12 @@ impl AppView {
 
     pub(crate) fn set_background_on_close_pref(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.preferences.background_on_close = enabled;
+        self.persist_preferences(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn set_autofill_enabled_pref(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.preferences.autofill_enabled = enabled;
         self.persist_preferences(cx);
         cx.notify();
     }
@@ -737,6 +747,10 @@ impl AppView {
     }
 
     pub(crate) fn quit_application(&mut self, cx: &mut Context<Self>) {
+        if let Some(tray) = &self.tray {
+            let _ = tray.set_visible(false, "AgentVault");
+        }
+        self.tray = None;
         self.quitting = true;
         cx.quit();
     }
@@ -886,6 +900,42 @@ impl AppView {
                             }),
                         ))
                         .into_any_element(),
+                ),
+                pref_row(
+                    t("Iconos de sitios", "Site icons").to_string(),
+                    Some(
+                        t(
+                            "Descarga el icono directamente del dominio del login (sin servicios de terceros) y lo guarda en caché local.",
+                            "Fetches the icon directly from the login's domain (no third-party services) and caches it locally.",
+                        )
+                        .to_string(),
+                    ),
+                    toggle_switch(
+                        "pref-site-icons",
+                        t("Iconos de sitios", "Site icons"),
+                        prefs.fetch_site_icons,
+                        cx.listener(|this, _, _, cx| {
+                            this.set_fetch_site_icons_pref(
+                                !this.preferences.fetch_site_icons,
+                                cx,
+                            )
+                        }),
+                    ),
+                ),
+                pref_row(
+                    t("Caché de iconos", "Icon cache").to_string(),
+                    Some(
+                        t(
+                            "Borra los iconos descargados y los vuelve a cargar para los accesos actuales.",
+                            "Clears downloaded icons and reloads them for current logins.",
+                        )
+                        .to_string(),
+                    ),
+                    action_button(
+                        "settings-refresh-icons",
+                        t("Refrescar", "Refresh"),
+                        cx.listener(|this, _, _, cx| this.refresh_site_icons(cx)),
+                    ),
                 ),
                 pref_row(
                     t("Reducir movimiento", "Reduce motion").to_string(),
@@ -1079,18 +1129,47 @@ impl AppView {
                         .into_any_element(),
                 ),
                 pref_row(
+                    t("Autocompletado", "Autofill").to_string(),
+                    Some(
+                        t(
+                            "Completa usuario y contraseña en el formulario enfocado de un navegador o app. En Windows, Ctrl+Shift+L actúa sobre la ventana activa; el botón Autocompletar funciona desde la app en cualquier plataforma.",
+                            "Fills username and password into the focused browser or app login form. On Windows, Ctrl+Shift+L acts on the active window; the in-app Autofill button works on every platform.",
+                        )
+                        .to_string(),
+                    ),
+                    toggle_switch(
+                        "pref-autofill",
+                        t("Autocompletado", "Autofill"),
+                        prefs.autofill_enabled,
+                        cx.listener(|this, _, _, cx| {
+                            this.set_autofill_enabled_pref(
+                                !this.preferences.autofill_enabled,
+                                cx,
+                            )
+                        }),
+                    ),
+                ),
+                pref_row(
                     t(
                         "Seguir en segundo plano al cerrar",
                         "Keep running in background on close",
                     )
                     .to_string(),
-                    Some(
-                        t(
-                            "Cerrar la ventana minimiza AgentVault y mantiene el puente MCP activo. Usa Salir para terminar.",
-                            "Closing the window minimizes AgentVault and keeps the MCP bridge active. Use Quit to exit.",
+                    Some(if let Some(err) = &self.tray_error {
+                        format!(
+                            "{}: {err}",
+                            t(
+                                "Bandeja del sistema no disponible; se minimizará la ventana.",
+                                "System tray unavailable; the window will be minimized.",
+                            )
                         )
-                        .to_string(),
-                    ),
+                    } else {
+                        t(
+                            "Cerrar la ventana la oculta en la bandeja del sistema y mantiene el puente MCP activo. Usa Salir para terminar.",
+                            "Closing the window hides AgentVault in the system tray and keeps the MCP bridge active. Use Quit to exit.",
+                        )
+                        .to_string()
+                    }),
                     toggle_switch(
                         "pref-background",
                         t(
@@ -1373,6 +1452,7 @@ impl AppView {
 
         div()
             .id("settings-backdrop")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()

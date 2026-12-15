@@ -17,7 +17,7 @@
 **Bóveda de contraseñas y secretos local-first, zero-knowledge y Agent-First.**
 Aplicación de escritorio nativa en **Rust + GPUI**, con un **servidor MCP local** para que tus agentes consulten la bóveda y pidan usar secretos **sin verlos nunca**.
 
-> **Estado: `0.1.1` · alpha abierta.** Proyecto open source bajo licencia MIT. Está en desarrollo activo: no lo uses todavía como única copia de credenciales críticas.
+> **Estado: `0.2.0` · alpha abierta.** Proyecto open source bajo licencia MIT. Está en desarrollo activo: no lo uses todavía como única copia de credenciales críticas.
 
 ---
 
@@ -41,7 +41,7 @@ Principios de diseño:
 
 ---
 
-## Estado actual (`0.1.1`)
+## Estado actual (`0.2.0`)
 
 | Área | Incluido |
 | --- | --- |
@@ -50,21 +50,21 @@ Principios de diseño:
 | **Protocolo local** (`av-ipc`) | Contrato newline-delimited JSON, handshake, scopes (`vault_status`, `vault_search`, `secret_use`, `vault_write`), transporte local (named pipe en Windows / Unix socket) y DTOs que **nunca incluyen secretos**. |
 | **MCP local** (`av-mcp`) | Servidor stdio sobre `rmcp 3.14`. Herramientas: `vault_status`, `search_items`, `list_items`, `get_item` (siempre redactado), `use_secret` (aprobación + inserción directa o portapapeles, sin valor), `vault_health`, `generate_password`, `generate_passphrase`. |
 | **MCP remoto** (`av-mcp`) | Streamable HTTP en `127.0.0.1:8788/mcp` con token Bearer obligatorio para agentes como Muse o Rockbot vía Tailscale o Cloudflare Tunnel; **Ajustes → MCP y agentes remotos** con modo Local/Remoto, creación automática de enlace `tailscale serve --https=8443`, copia de URL/token/comando y un prompt completo ES/EN (MCP + sync) y control global de agentes. |
-| **Desktop** (`av-app`) | Onboarding/desbloqueo, Resumen con salud local, búsqueda/filtros, detalle con revelado solo para el usuario, favorito, edición/borrado con confirmación, alta de los 6 tipos, TOTP con cuenta atrás, **generador** (contraseñas y frases), **command palette (Ctrl+K)**, **Ajustes** con cambio de contraseña maestra, modal de **aprobación de agentes** con permisos acotados, pantalla **Actividad de agentes** con historial y grants, e **interfaz en español e inglés** detectada automáticamente por el idioma del sistema (con selector manual en la barra lateral). |
+| **Desktop** (`av-app`) | Onboarding/desbloqueo, Resumen con salud local, búsqueda/filtros, detalle con revelado solo para el usuario, favorito, edición/borrado con confirmación, alta de los 6 tipos, TOTP con cuenta atrás, **generador** (contraseñas y frases), **command palette (Ctrl+K)**, **iconos automáticos de sitios** (favicon directo con caché local y monogramas de respaldo), **autocompletado inteligente** en navegador y apps (botón **Autocompletar**, selector contextual y atajo global `Ctrl+Shift+L` en Windows; inserción directa sin portapapeles), **bandeja del sistema**, **Ajustes** con cambio de contraseña maestra, modal de **aprobación de agentes** con permisos acotados, pantalla **Actividad de agentes** con historial y grants, e **interfaz en español e inglés** detectada automáticamente por el idioma del sistema (con selector manual en la barra lateral). |
 | **CLI** (`av-cli`) | Binario `av`: `status`, `lock`, `generate`, `doctor`, `mcp-config`, `import`, `export`, `change-password`, `sync`, `sync-config`. Sin contraseñas por argumento. |
 | **Sync zero-knowledge** (`av-sync`, `av-relay`) | Relay local privado (`agentvault-relay`) o detrás de Cloudflare Tunnel; solo viaja el `.avault` cifrado con ETag optimista, token bearer y merge en cliente por timestamp, papelera y tombstones. Auto-sync y botón en Ajustes. |
 | **Automatización local** (`xtask`) | `cargo xtask ci` (fmt + clippy + tests), perfiles `dev` y `release`, hooks opcionales. Sin GitHub Actions. |
 | **Documentación** | README, seguridad, MCP, contribución, changelog, licencia y plantillas de issue/PR. |
 
-Incluido en `0.1.1`: import 1PUX, asistente de mapeo CSV en UI, papelera con TTL, auto-bloqueo configurable, preferencias de tema/movimiento, accesibilidad nativa, tests de UI, keychain del SO, inserción directa en Windows/macOS/Linux X11 y sync zero-knowledge mediante **relay local privado** o **Cloudflare Tunnel**.
+Incluido en `0.2.0`: import 1PUX, asistente de mapeo CSV en UI, papelera con TTL, auto-bloqueo configurable, preferencias de tema/movimiento, accesibilidad nativa, tests de UI, keychain del SO, inserción directa en Windows/macOS/Linux X11, sync zero-knowledge mediante **relay local privado** o **Cloudflare Tunnel**, MCP remoto opcional con Tailscale/Cloudflare, iconos automáticos de sitios, redacción defensiva de salida, bandeja del sistema y **autocompletado inteligente** en navegador y apps.
 
 ---
 
-## Instalación (release `0.1.1`)
+## Instalación (release `0.2.0`)
 
-- **Windows (instalador por usuario, sin admin)**: `AgentVault-Setup-0.1.1.exe`. Instala `agentvault.exe`, `agentvault-mcp.exe`, `agentvault-relay.exe` y `av.exe` en `%LOCALAPPDATA%\Programs\AgentVault`, con accesos directos y desinstalador. Generado con NSIS.
-- **Windows portable**: `AgentVault-0.1.1-windows-x64.zip` para ejecutar los `.exe` directamente sin instalar.
-- **Linux x64**: `AgentVault-0.1.1-linux-x64.tar.gz` con `agentvault`, `agentvault-mcp`, `agentvault-relay` y `av` (compilado en Debian bookworm, glibc). Para la GUI instala las dependencias nativas de GPUI (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); también puedes compilar desde código con `cargo xtask release`.
+- **Windows (instalador por usuario, sin admin)**: `AgentVault-Setup-0.2.0.exe`. Instala `agentvault.exe`, `agentvault-mcp.exe`, `agentvault-relay.exe` y `av.exe` en `%LOCALAPPDATA%\Programs\AgentVault`, con accesos directos y desinstalador. Generado con NSIS.
+- **Windows portable**: `AgentVault-0.2.0-windows-x64.zip` para ejecutar los `.exe` directamente sin instalar.
+- **Linux x64**: `AgentVault-0.2.0-linux-x64.tar.gz` con `agentvault`, `agentvault-mcp`, `agentvault-relay` y `av` (compilado en Debian bookworm, glibc). Para la GUI instala las dependencias nativas de GPUI (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); también puedes compilar desde código con `cargo xtask release`.
 - **Integridad**: todos los artefactos publicados van acompañados de `SHA256SUMS.txt`.
 - El proyecto no usa firmas de código ni auditorías externas: SmartScreen puede mostrar un aviso al abrir el `.exe`; el código es abierto y verificable.
 
@@ -113,6 +113,7 @@ Binarios resultantes en `target/debug/` (o `target/release/`):
 | `Ctrl+L` | Bloquear la bóveda |
 | `/` | Enfocar la búsqueda |
 | `Ctrl+Enter` | Guardar en el editor de elementos |
+| `Ctrl+Shift+L` | Autocompletar el formulario enfocado (Windows; en macOS/Linux usa el botón **Autocompletar**) |
 | `Esc` | Cerrar overlay, cancelar búsqueda o denegar solicitud de agente |
 | `Enter` | Permitir solicitud de agente (cuando el modal de aprobación está activo) |
 

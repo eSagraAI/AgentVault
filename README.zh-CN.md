@@ -17,7 +17,7 @@
 **本地优先、零知识、Agent-First 的密码与密钥保险库。**
 基于 **Rust + GPUI** 的原生桌面应用，内置**本地 MCP 服务器**，让智能体可以查询保险库并请求使用密钥，但**永远看不到密钥内容**。
 
-> **状态：`0.1.1` · 公测 Alpha。** MIT 许可证开源项目，正在积极开发中：请勿将其作为关键凭据的唯一备份。
+> **状态：`0.2.0` · 公测 Alpha。** MIT 许可证开源项目，正在积极开发中：请勿将其作为关键凭据的唯一备份。
 
 ---
 
@@ -41,7 +41,7 @@
 
 ---
 
-## 当前状态（`0.1.1`）
+## 当前状态（`0.2.0`）
 
 | 模块 | 已包含 |
 | --- | --- |
@@ -50,21 +50,21 @@
 | **本地协议**（`av-ipc`） | 换行分隔 JSON 协议、握手、作用域（`vault_status`、`vault_search`、`secret_use`、`vault_write`）、本地传输（Windows 命名管道 / Unix socket），以及**绝不包含密钥**的 DTO。 |
 | **本地 MCP**（`av-mcp`） | 基于 `rmcp 3.14` 的 stdio 服务器。工具：`vault_status`、`search_items`、`list_items`、`get_item`（始终脱敏）、`use_secret`（审批 + 直接输入或剪贴板，不返回密钥）、`vault_health`、`generate_password`、`generate_passphrase`。 |
 | **远程 MCP**（`av-mcp`） | 在 `127.0.0.1:8788/mcp` 提供 Streamable HTTP，强制 Bearer token，供 Muse、Rockbot 等智能体通过 Tailscale 或 Cloudflare Tunnel 使用；**设置 → MCP 与远程智能体**支持本地/远程模式、自动创建 `tailscale serve --https=8443` 链接、复制 URL/token/命令以及完整的 ES/EN 提示词（MCP + sync）和全局智能体开关。 |
-| **桌面端**（`av-app`） | 引导/解锁、带本地健康度的概览、搜索/筛选、仅用户可见的详情展示、收藏、带确认的编辑/删除、6 种项目类型、带倒计时的 TOTP、**生成器**（密码与助记短语）、**命令面板（Ctrl+K）**、**设置**（修改主密码）、带细粒度权限的**智能体审批**弹窗、带历史与临时授权的**智能体活动**页面，以及**自动跟随系统语言（西班牙语/英语）并可在侧边栏手动切换的界面**。 |
+| **桌面端**（`av-app`） | 引导/解锁、带本地健康度的概览、搜索/筛选、仅用户可见的详情展示、收藏、带确认的编辑/删除、6 种项目类型、带倒计时的 TOTP、**生成器**（密码与助记短语）、**命令面板（Ctrl+K）**、**自动站点图标**（直接从站点获取 favicon、本地缓存，失败时回退为字母徽标）、浏览器与应用中的**智能自动填充**（**Autofill** 按钮、上下文选择器以及 Windows 上的 `Ctrl+Shift+L` 全局快捷键；不经过剪贴板的直接输入）、**系统托盘**、**设置**（修改主密码）、带细粒度权限的**智能体审批**弹窗、带历史与临时授权的**智能体活动**页面，以及**自动跟随系统语言（西班牙语/英语）并可在侧边栏手动切换的界面**。 |
 | **CLI**（`av-cli`） | `av` 二进制：`status`、`lock`、`generate`、`doctor`、`mcp-config`、`import`、`export`、`change-password`、`sync`、`sync-config`。不接受命令行密码参数。 |
 | **零知识同步**（`av-sync`、`av-relay`） | 私有本地 relay（`agentvault-relay`）或通过 Cloudflare Tunnel 暴露；只传输加密后的 `.avault`，使用乐观 ETag、Bearer token，并在客户端按时间戳、回收站和 tombstone 合并。设置页支持自动同步和手动同步。 |
 | **本地自动化**（`xtask`） | `cargo xtask ci`（fmt + clippy + tests）、`dev` 与 `release` 配置、可选 hooks。不使用 GitHub Actions。 |
 | **文档** | README（ES/EN/ZH）、安全、MCP、贡献指南、变更日志、许可证以及 issue/PR 模板。 |
 
-`0.1.1` 已包含：1PUX 导入、界面中的 CSV 映射向导、带 TTL 的回收站、可配置自动锁定、主题/动效偏好、原生无障碍支持、UI 测试、OS 钥匙串、Windows/macOS/Linux X11 直接输入，以及通过**私有本地 relay** 或 **Cloudflare Tunnel** 实现的零知识同步。
+`0.2.0` 已包含：1PUX 导入、界面中的 CSV 映射向导、带 TTL 的回收站、可配置自动锁定、主题/动效偏好、原生无障碍支持、UI 测试、OS 钥匙串、Windows/macOS/Linux X11 直接输入、通过**私有本地 relay** 或 **Cloudflare Tunnel** 实现的零知识同步、可选的 Tailscale/Cloudflare 远程 MCP、自动站点图标、防御性输出脱敏、系统托盘，以及浏览器与应用中的**智能自动填充**。
 
 ---
 
-## 安装（`0.1.1` 发行版）
+## 安装（`0.2.0` 发行版）
 
-- **Windows（单用户安装程序，无需管理员）**：`AgentVault-Setup-0.1.1.exe`。将 `agentvault.exe`、`agentvault-mcp.exe`、`agentvault-relay.exe` 和 `av.exe` 安装到 `%LOCALAPPDATA%\Programs\AgentVault`，创建快捷方式和卸载程序。使用 NSIS 构建。
-- **Windows 便携版**：`AgentVault-0.1.1-windows-x64.zip`，直接运行 `.exe`，无需安装。
-- **Linux x64**：`AgentVault-0.1.1-linux-x64.tar.gz`，包含 `agentvault`、`agentvault-mcp`、`agentvault-relay` 和 `av`（基于 Debian bookworm、glibc 构建）。GUI 需安装 GPUI 原生依赖（Wayland/X11、`libxkbcommon`、`fontconfig`、`freetype`、`libvulkan1`）；也可使用 `cargo xtask release` 从源码构建。
+- **Windows（单用户安装程序，无需管理员）**：`AgentVault-Setup-0.2.0.exe`。将 `agentvault.exe`、`agentvault-mcp.exe`、`agentvault-relay.exe` 和 `av.exe` 安装到 `%LOCALAPPDATA%\Programs\AgentVault`，创建快捷方式和卸载程序。使用 NSIS 构建。
+- **Windows 便携版**：`AgentVault-0.2.0-windows-x64.zip`，直接运行 `.exe`，无需安装。
+- **Linux x64**：`AgentVault-0.2.0-linux-x64.tar.gz`，包含 `agentvault`、`agentvault-mcp`、`agentvault-relay` 和 `av`（基于 Debian bookworm、glibc 构建）。GUI 需安装 GPUI 原生依赖（Wayland/X11、`libxkbcommon`、`fontconfig`、`freetype`、`libvulkan1`）；也可使用 `cargo xtask release` 从源码构建。
 - **完整性**：所有发布的产物都附带 `SHA256SUMS.txt`。
 - 项目不做代码签名或外部审计：打开 `.exe` 时 SmartScreen 可能提示警告；代码开源可审查。
 
@@ -113,6 +113,7 @@ cargo xtask help      # 查看所有命令
 | `Ctrl+L` | 锁定保险库 |
 | `/` | 聚焦搜索框 |
 | `Ctrl+Enter` | 在项目编辑器中保存 |
+| `Ctrl+Shift+L` | 自动填充当前聚焦的表单（Windows；macOS/Linux 使用界面中的 **Autofill** 按钮） |
 | `Esc` | 关闭浮层、清除搜索或拒绝智能体请求 |
 | `Enter` | 允许一次智能体请求（审批弹窗激活时） |
 | `Ctrl+Enter` | 允许智能体请求 1 分钟（受限授权） |

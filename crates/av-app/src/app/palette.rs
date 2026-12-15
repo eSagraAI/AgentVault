@@ -186,6 +186,7 @@ impl AppView {
 
         div()
             .id("palette-backdrop")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()

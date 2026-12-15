@@ -348,6 +348,8 @@ impl AppView {
         self.import_wizard = None;
         if imported > 0 {
             self.selected_filter = super::Filter::All;
+            self.site_icons.failed.clear();
+            self.queue_site_icons(cx);
         }
         if let Some(err) = save_error {
             self.show_toast(err, cx);
@@ -543,6 +545,7 @@ impl AppView {
 
         div()
             .id("import-backdrop")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()

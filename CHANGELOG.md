@@ -4,9 +4,19 @@ Todos los cambios notables de AgentVault se documentan aquí. Formato basado en 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
 ### Added
 
+- **Autocompletado inteligente en navegador y apps**: los logins se insertan directamente en el formulario enfocado sin usar el portapapeles. Atajo global `Ctrl+Shift+L` en Windows para autocompletar la ventana activa cuando la coincidencia es inequívoca (puntuación local por dominio, título y proceso); si hay varias coincidencias o ninguna confiable, se abre un selector en AgentVault. Botón **Autocompletar** en el detalle de cualquier login, acción en la command palette y ajuste **Autocompletado** (activado por defecto) en Ajustes. En macOS/Linux el botón y el selector funcionan con la última ventana externa enfocada; el matching usa solo metadatos y los secretos se leen únicamente en el momento de insertar.
+- **Redacción defensiva de salida**: módulo `av-core::redact` que sustituye credenciales reconocibles por `[REDACTED:SECRET_TOKEN]` (tokens con prefijos, JWT, `Bearer`/`Basic`, bloques PEM, credenciales en URLs, valores etiquetados y variantes percent/base64/hex) y `Redactor` para valores secretos conocidos con sus codificaciones comunes; aplicado a DTOs IPC, respuestas/errores/auditoría/aprobaciones de la app, MCP y diagnósticos CLI, sin alterar `av generate`/`av export` ni secretos recién generados.
 - **Vídeo de lanzamiento**: proyecto Remotion en `marketing-video/` que recrea la interfaz de AgentVault con React/SVG/CSS (sin grabaciones de pantalla) y genera `assets/video/agentvault-launch.mp4` (40 s, 1920×1080, 30 fps, H.264 + AAC, inglés, sin voz en off) con póster `assets/video/agentvault-launch-poster.jpg`, banda sonora electrónica cinematográfica original sincronizada con un drop en la aprobación y embebido en `README.md`, `README.en.md` y `README.zh-CN.md`.
+- **Bandeja del sistema al cerrar**: con **Seguir en segundo plano al cerrar** activo, cerrar la ventana oculta AgentVault en la bandeja del sistema con menú localizado **Abrir AgentVault / Salir de AgentVault**; clic izquierdo o doble clic restaura la ventana. Si la bandeja no está disponible, se mantiene el comportamiento de minimizar con aviso.
+- **Iconos automáticos de sitios**: los logins con URL muestran el icono de su sitio en la lista, el detalle, el resumen y la papelera. La app descarga el favicon directamente del propio dominio (sin servicios de terceros, sin cookies ni redirecciones, con `Referer` del sitio), descubre `<link rel="icon">` en la página, valida que el destino sea HTTPS público, limita tiempo y tamaño, normaliza la imagen a PNG 64×64 y la cachea en `icons/<sha256(host)>.png`; si no hay icono, usa un monograma determinista. Ajuste **Iconos de sitios** activado por defecto y botón **Refrescar** en Ajustes para limpiar la caché.
+
+### Fixed
+
+- **Edición de campos largos y scroll de modales**: los campos de una línea (URL, contraseña, título, etc.) muestran el final del texto y el cursor al editarlos cuando el valor excede el ancho, con indicador `…`, en lugar de ocultar lo que se escribe; los backdrops de modales bloquean la interacción y el scroll con la interfaz de fondo.
 
 ## [0.1.1] - 2026-12-15
 

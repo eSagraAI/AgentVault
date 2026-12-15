@@ -1147,7 +1147,13 @@ impl AppView {
             .hover(|style| style.bg(theme::tint(0.045)))
             .active(|style| style.opacity(0.82))
             .on_click(cx.listener(move |this, _, _, cx| this.select_item(id, cx)))
-            .child(components::kind_tile(summary.kind, 38.0))
+            .child(components::item_tile(
+                summary.kind,
+                summary.site.as_deref(),
+                &summary.title,
+                self.site_icon_for(summary.site.as_deref()),
+                38.0,
+            ))
             .child(
                 div()
                     .flex_1()
@@ -1223,6 +1229,8 @@ impl AppView {
         let accent = theme::kind_color(kind);
         let item_id = item.id;
         let delete_title = item.title.clone();
+        let site = item.to_summary().site;
+        let site_icon = self.site_icon_for(site.as_deref());
 
         let mut rows: Vec<Div> = Vec::new();
         let mut extra_sections: Vec<AnyElement> = Vec::new();
@@ -1550,7 +1558,13 @@ impl AppView {
                                 }),
                             ))
                         })
-                        .child(components::kind_tile(kind, 48.0))
+                        .child(components::item_tile(
+                            kind,
+                            site.as_deref(),
+                            &item.title,
+                            site_icon,
+                            48.0,
+                        ))
                         .child(
                             div()
                                 .flex()
@@ -1589,6 +1603,41 @@ impl AppView {
                         .flex()
                         .items_center()
                         .gap(px(6.0))
+                        .when(kind == ItemKind::Login, |controls| {
+                            controls.child(
+                                div()
+                                    .id("detail-autofill")
+                                    .role(Role::Button)
+                                    .aria_label(t("Autocompletar login", "Autofill login"))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(7.0))
+                                    .h(px(36.0))
+                                    .px(px(12.0))
+                                    .rounded(px(11.0))
+                                    .bg(theme::alpha(theme::mint(), 0.10))
+                                    .border_1()
+                                    .border_color(theme::alpha(theme::mint(), 0.24))
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(theme::alpha(theme::mint(), 0.16)))
+                                    .active(|style| style.opacity(0.78))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.autofill_selected_item(item_id, cx);
+                                    }))
+                                    .child(components::icon(
+                                        "icons/spark.svg",
+                                        15.0,
+                                        rgb(theme::mint()),
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .font_weight(theme::WEIGHT_MEDIUM)
+                                            .text_color(rgb(theme::mint()))
+                                            .child(t("Autocompletar", "Autofill")),
+                                    ),
+                            )
+                        })
                         .child(components::icon_button(
                             "detail-toggle-favorite",
                             "icons/star.svg",
