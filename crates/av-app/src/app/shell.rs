@@ -19,7 +19,9 @@ impl AppView {
         };
         let stats = session.stats();
         let sidebar = self.render_sidebar(&stats, cx);
-        let body = if self.selected_filter == Filter::Agents {
+        let body = if self.selected_filter == Filter::Trash {
+            self.render_trash_view(cx)
+        } else if self.selected_filter == Filter::Agents {
             self.render_agents_view(cx)
         } else if stats.total_items == 0 {
             self.render_empty_vault(cx)
@@ -30,7 +32,7 @@ impl AppView {
                 .search(&self.search_query)
                 .into_iter()
                 .filter(|summary| match self.selected_filter {
-                    Filter::Overview | Filter::Agents => false,
+                    Filter::Overview | Filter::Agents | Filter::Trash => false,
                     Filter::All => true,
                     Filter::Favorites => summary.favorite,
                     Filter::Kind(kind) => summary.kind == kind,
@@ -195,6 +197,22 @@ impl AppView {
                         t("Favoritos", "Favorites"),
                         Some(stats.favorites),
                         Filter::Favorites,
+                        theme::amber(),
+                        cx,
+                    ))
+                    .child(self.nav_item(
+                        "nav-trash",
+                        "icons/trash.svg",
+                        t("Papelera", "Trash"),
+                        {
+                            let count = self
+                                .session
+                                .as_ref()
+                                .map(|session| session.trash().len())
+                                .unwrap_or(0);
+                            (count > 0).then_some(count)
+                        },
+                        Filter::Trash,
                         theme::amber(),
                         cx,
                     ))
@@ -404,6 +422,13 @@ impl AppView {
                 "rail-favorites",
                 "icons/star.svg",
                 Filter::Favorites,
+                theme::amber(),
+                cx,
+            ))
+            .child(self.rail_nav(
+                "rail-trash",
+                "icons/trash.svg",
+                Filter::Trash,
                 theme::amber(),
                 cx,
             ))

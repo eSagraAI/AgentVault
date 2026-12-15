@@ -716,6 +716,31 @@ impl AppView {
             self.lock_vault(cx);
             return;
         }
+        let mut purged_trash = 0usize;
+        let mut purge_error = None;
+        if let Some(session) = self.session.as_mut() {
+            purged_trash = session
+                .purge_expired_trash(self.preferences.trash_retention_days, chrono::Utc::now());
+            if purged_trash > 0
+                && let Err(err) = session.save()
+            {
+                purge_error = Some(super::friendly_error(&err));
+            }
+        }
+        if purged_trash > 0 {
+            changed = true;
+            self.show_toast(
+                t_fmt!(
+                    "{} elementos eliminados definitivamente de la papelera.",
+                    "{} items permanently deleted from trash.",
+                    purged_trash
+                ),
+                cx,
+            );
+        }
+        if let Some(err) = purge_error {
+            self.show_toast(err, cx);
+        }
         let has_totp = self.selected_item.is_some_and(|id| {
             self.session
                 .as_ref()
@@ -728,6 +753,7 @@ impl AppView {
             || has_totp
             || !self.pending_approvals.is_empty()
             || self.selected_filter == Filter::Agents
+            || self.selected_filter == Filter::Trash
         {
             cx.notify();
         }

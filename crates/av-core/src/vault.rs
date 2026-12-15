@@ -6,7 +6,7 @@ use std::{
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use chrono::Utc;
+use chrono::{Duration as ChronoDuration, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -19,7 +19,8 @@ use crate::{
     error::VaultError,
     health::{HealthReport, analyze_health},
     model::{
-        Item, ItemData, ItemDraft, ItemKind, ItemSummary, SecretString, VAULT_SCHEMA_VERSION, Vault,
+        Item, ItemData, ItemDraft, ItemKind, ItemSummary, SecretString, TrashedItem,
+        VAULT_SCHEMA_VERSION, Vault,
     },
 };
 
@@ -572,7 +573,7 @@ impl VaultSession {
         Ok(())
     }
 
-    /// Removes an item and returns it.
+    /// Moves an item to the encrypted trash and returns it.
     pub fn delete_item(&mut self, id: Uuid) -> Result<Item, VaultError> {
         let index = self
             .vault
@@ -581,8 +582,78 @@ impl VaultSession {
             .position(|item| item.id == id)
             .ok_or(VaultError::ItemNotFound(id))?;
         let removed = self.vault.items.remove(index);
+        self.vault.trash.push(TrashedItem {
+            item: removed.clone(),
+            deleted_at: Utc::now(),
+        });
         self.touch();
         Ok(removed)
+    }
+
+    /// Read-only access to trashed items.
+    pub fn trash(&self) -> &[TrashedItem] {
+        &self.vault.trash
+    }
+
+    /// Finds a trashed item by id.
+    pub fn trashed_item(&self, id: Uuid) -> Option<&TrashedItem> {
+        self.vault.trash.iter().find(|entry| entry.item.id == id)
+    }
+
+    /// Restores a trashed item back into the active item list.
+    pub fn restore_item(&mut self, id: Uuid) -> Result<Uuid, VaultError> {
+        let index = self
+            .vault
+            .trash
+            .iter()
+            .position(|entry| entry.item.id == id)
+            .ok_or(VaultError::ItemNotFound(id))?;
+        let entry = self.vault.trash.remove(index);
+        let restored_id = entry.item.id;
+        let mut item = entry.item;
+        item.updated_at = Utc::now();
+        self.vault.items.push(item);
+        self.touch();
+        Ok(restored_id)
+    }
+
+    /// Permanently deletes one trashed item.
+    pub fn purge_item(&mut self, id: Uuid) -> Result<(), VaultError> {
+        let index = self
+            .vault
+            .trash
+            .iter()
+            .position(|entry| entry.item.id == id)
+            .ok_or(VaultError::ItemNotFound(id))?;
+        self.vault.trash.remove(index);
+        self.touch();
+        Ok(())
+    }
+
+    /// Permanently deletes every trashed item and returns how many were removed.
+    pub fn empty_trash(&mut self) -> usize {
+        let count = self.vault.trash.len();
+        if count > 0 {
+            self.vault.trash.clear();
+            self.touch();
+        }
+        count
+    }
+
+    /// Purges trashed items older than `retention_days` relative to `now`.
+    pub fn purge_expired_trash(
+        &mut self,
+        retention_days: u32,
+        now: chrono::DateTime<Utc>,
+    ) -> usize {
+        let cutoff = now - ChronoDuration::days(i64::from(retention_days.max(1)));
+        let before = self.vault.trash.len();
+        self.vault.trash.retain(|entry| entry.deleted_at > cutoff);
+        let purged = before.saturating_sub(self.vault.trash.len());
+        if purged > 0 {
+            self.touch();
+        }
+        purged
     }
 
     /// Encrypts and atomically writes the vault if it has unsaved changes.
@@ -907,6 +978,51 @@ mod tests {
             VaultSession::open(&path, PASSWORD),
             Err(VaultError::InvalidFormat(_))
         ));
+    }
+
+    #[test]
+    fn trash_restore_and_ttl_purge() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.avault");
+        let mut session =
+            VaultSession::create_with_kdf(&path, "Trash test", "correct horse battery", fast_kdf())
+                .unwrap();
+        let id = session
+            .add_item(ItemDraft::new(
+                "Trash me",
+                ItemData::SecureNote(crate::model::SecureNoteData {
+                    body: SecretString::new("secret"),
+                }),
+            ))
+            .unwrap();
+        session.delete_item(id).unwrap();
+        assert!(session.item(id).is_none());
+        assert_eq!(session.trash().len(), 1);
+        assert!(session.trashed_item(id).is_some());
+        session.save().unwrap();
+
+        let restored = session.restore_item(id).unwrap();
+        assert_eq!(restored, id);
+        assert!(session.item(id).is_some());
+        assert!(session.trash().is_empty());
+
+        session.delete_item(id).unwrap();
+        let deleted_at = session.trash()[0].deleted_at;
+        let future = deleted_at + ChronoDuration::days(31);
+        assert_eq!(session.purge_expired_trash(30, future), 1);
+        assert!(session.trash().is_empty());
+
+        let other = session
+            .add_item(ItemDraft::new(
+                "Purge me",
+                ItemData::SecureNote(crate::model::SecureNoteData {
+                    body: SecretString::new("x"),
+                }),
+            ))
+            .unwrap();
+        session.delete_item(other).unwrap();
+        assert_eq!(session.empty_trash(), 1);
+        assert!(session.trash().is_empty());
     }
 
     #[test]

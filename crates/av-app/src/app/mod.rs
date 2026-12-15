@@ -8,6 +8,7 @@ mod overview;
 mod palette;
 mod settings;
 mod shell;
+mod trash;
 
 use std::{path::PathBuf, time::Duration};
 
@@ -41,8 +42,15 @@ pub(crate) enum Filter {
     Overview,
     All,
     Favorites,
+    Trash,
     Kind(ItemKind),
     Agents,
+}
+
+#[derive(Clone)]
+pub(crate) enum TrashConfirm {
+    Item(uuid::Uuid, String),
+    Empty(usize),
 }
 
 impl Filter {
@@ -51,6 +59,7 @@ impl Filter {
             Self::Overview => t("Resumen", "Overview"),
             Self::All => t("Todos los elementos", "All items"),
             Self::Favorites => t("Favoritos", "Favorites"),
+            Self::Trash => t("Papelera", "Trash"),
             Self::Kind(kind) => theme::kind_label(kind),
             Self::Agents => t("Actividad de agentes", "Agent activity"),
         }
@@ -570,6 +579,7 @@ pub(crate) enum PaletteAction {
     ShowOverview,
     ShowAll,
     ShowFavorites,
+    ShowTrash,
     ShowKind(ItemKind),
     ShowAgents,
     OpenGenerator,
@@ -718,6 +728,7 @@ pub struct AppView {
     pub(crate) reveal_current: bool,
     pub(crate) modal: Option<ItemModal>,
     pub(crate) confirm_delete: Option<(uuid::Uuid, String)>,
+    pub(crate) trash_confirm: Option<TrashConfirm>,
     pub(crate) generator: Option<generator::GeneratorState>,
     pub(crate) change_password: Option<settings::ChangePasswordState>,
     pub(crate) command_palette: Option<CommandPalette>,
@@ -784,6 +795,7 @@ impl AppView {
             reveal_current: false,
             modal: None,
             confirm_delete: None,
+            trash_confirm: None,
             generator: None,
             change_password: None,
             command_palette: None,
@@ -929,7 +941,7 @@ impl AppView {
     pub(crate) fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.selected_filter = filter;
         self.active_field = None;
-        if matches!(filter, Filter::Overview | Filter::Agents) {
+        if matches!(filter, Filter::Overview | Filter::Agents | Filter::Trash) {
             self.selected_item = None;
             self.reveal_current = false;
             cx.notify();
@@ -943,7 +955,7 @@ impl AppView {
                     Filter::All => true,
                     Filter::Favorites => item.favorite,
                     Filter::Kind(kind) => item.kind() == kind,
-                    Filter::Overview | Filter::Agents => false,
+                    Filter::Overview | Filter::Agents | Filter::Trash => false,
                 })
         });
         if !still_visible {
@@ -1020,6 +1032,75 @@ impl AppView {
         cx.notify();
     }
 
+    pub(crate) fn restore_trash_item(&mut self, id: uuid::Uuid, cx: &mut Context<Self>) {
+        let result = match self.session.as_mut() {
+            Some(session) => session.restore_item(id).and_then(|_| session.save()),
+            None => Err(VaultError::InvalidInput(
+                t("la bóveda está bloqueada", "the vault is locked").to_string(),
+            )),
+        };
+        match result {
+            Ok(_) => {
+                self.selected_filter = Filter::All;
+                self.selected_item = Some(id);
+                self.reveal_current = false;
+                self.show_toast(t("Elemento restaurado.", "Item restored."), cx);
+            }
+            Err(err) => self.show_toast(friendly_error(&err), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn request_purge_item(
+        &mut self,
+        id: uuid::Uuid,
+        title: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.trash_confirm = Some(TrashConfirm::Item(id, title));
+        self.active_field = None;
+        cx.notify();
+    }
+
+    pub(crate) fn request_empty_trash(&mut self, count: usize, cx: &mut Context<Self>) {
+        if count == 0 {
+            return;
+        }
+        self.trash_confirm = Some(TrashConfirm::Empty(count));
+        self.active_field = None;
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_trash_confirm(&mut self, cx: &mut Context<Self>) {
+        self.trash_confirm = None;
+        cx.notify();
+    }
+
+    pub(crate) fn confirm_trash_action(&mut self, cx: &mut Context<Self>) {
+        let Some(action) = self.trash_confirm.take() else {
+            return;
+        };
+        let result = match (self.session.as_mut(), action) {
+            (Some(session), TrashConfirm::Item(id, _)) => {
+                session.purge_item(id).and_then(|_| session.save())
+            }
+            (Some(session), TrashConfirm::Empty(_)) => {
+                let purged = session.empty_trash();
+                if purged > 0 { session.save() } else { Ok(()) }
+            }
+            (None, _) => Err(VaultError::InvalidInput(
+                t("la bóveda está bloqueada", "the vault is locked").to_string(),
+            )),
+        };
+        match result {
+            Ok(()) => {
+                self.show_toast(t("Eliminado definitivamente.", "Permanently deleted."), cx);
+            }
+            Err(err) => self.show_toast(friendly_error(&err), cx),
+        }
+        cx.notify();
+    }
+
     pub(crate) fn confirm_delete(&mut self, cx: &mut Context<Self>) {
         let Some((id, _)) = self.confirm_delete.take() else {
             return;
@@ -1036,7 +1117,10 @@ impl AppView {
                     self.selected_item = None;
                 }
                 self.reveal_current = false;
-                self.show_toast(t("Elemento eliminado.", "Item deleted."), cx);
+                self.show_toast(
+                    t("Elemento movido a la papelera.", "Item moved to trash."),
+                    cx,
+                );
             }
             Err(err) => self.show_toast(friendly_error(&err), cx),
         }
@@ -1239,7 +1323,12 @@ impl AppView {
         }
     }
 
-    fn on_unlocked(&mut self, session: VaultSession) {
+    fn on_unlocked(&mut self, mut session: VaultSession) {
+        let purged =
+            session.purge_expired_trash(self.preferences.trash_retention_days, chrono::Utc::now());
+        if purged > 0 {
+            let _ = session.save();
+        }
         self.password.zeroize();
         self.password.clear();
         self.confirm_password.zeroize();
@@ -1254,6 +1343,7 @@ impl AppView {
         self.command_palette = None;
         self.selected_item = None;
         self.confirm_delete = None;
+        self.trash_confirm = None;
         self.generator = None;
         self.change_password = None;
         self.last_target = None;
@@ -1289,6 +1379,7 @@ impl AppView {
         self.search_query.clear();
         self.modal = None;
         self.confirm_delete = None;
+        self.trash_confirm = None;
         self.generator = None;
         self.change_password = None;
         self.command_palette = None;
@@ -1370,6 +1461,9 @@ impl AppView {
     fn titlebar_context(&self) -> String {
         if self.confirm_delete.is_some() {
             return t("Eliminar elemento", "Delete item").to_string();
+        }
+        if self.trash_confirm.is_some() {
+            return t("Papelera", "Trash").to_string();
         }
         if !self.pending_approvals.is_empty() {
             return t("Solicitud de agente", "Agent request").to_string();
@@ -1521,7 +1615,7 @@ impl AppView {
             }
         }
 
-        let commands: [(&str, &str, &'static str, u32, PaletteAction); 10] = [
+        let commands: [(&str, &str, &'static str, u32, PaletteAction); 11] = [
             (
                 t("Nuevo acceso", "New login"),
                 t("Crear un acceso nuevo", "Create a new login"),
@@ -1552,6 +1646,16 @@ impl AppView {
                 "icons/star.svg",
                 theme::amber(),
                 PaletteAction::ShowFavorites,
+            ),
+            (
+                t("Abrir papelera", "Open trash"),
+                t(
+                    "Elementos borrados antes de eliminarse definitivamente",
+                    "Deleted items awaiting permanent removal",
+                ),
+                "icons/trash.svg",
+                theme::amber(),
+                PaletteAction::ShowTrash,
             ),
             (
                 t("Actividad de agentes", "Agent activity"),
@@ -1657,6 +1761,7 @@ impl AppView {
             PaletteAction::ShowOverview => self.set_filter(Filter::Overview, cx),
             PaletteAction::ShowAll => self.set_filter(Filter::All, cx),
             PaletteAction::ShowFavorites => self.set_filter(Filter::Favorites, cx),
+            PaletteAction::ShowTrash => self.set_filter(Filter::Trash, cx),
             PaletteAction::ShowKind(kind) => self.set_filter(Filter::Kind(kind), cx),
             PaletteAction::ShowAgents => self.set_filter(Filter::Agents, cx),
             PaletteAction::OpenGenerator => self.open_generator(window, cx),
@@ -1806,6 +1911,14 @@ impl AppView {
             match key {
                 "escape" => self.cancel_delete(cx),
                 "enter" => self.confirm_delete(cx),
+                _ => {}
+            }
+            return;
+        }
+        if self.trash_confirm.is_some() {
+            match key {
+                "escape" => self.cancel_trash_confirm(cx),
+                "enter" => self.confirm_trash_action(cx),
                 _ => {}
             }
             return;
@@ -2138,6 +2251,9 @@ impl Render for AppView {
         }
         if self.confirm_delete.is_some() {
             body = body.child(self.render_delete_confirm(cx));
+        }
+        if self.trash_confirm.is_some() {
+            body = body.child(self.render_trash_confirm(cx));
         }
         if !self.pending_approvals.is_empty() {
             body = body.child(self.render_approval_modal(cx));
