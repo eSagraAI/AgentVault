@@ -545,6 +545,7 @@ impl AppView {
 
         div()
             .id("import-backdrop")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()

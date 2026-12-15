@@ -312,6 +312,7 @@ impl AppView {
 
         div()
             .id("trash-confirm-backdrop")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()

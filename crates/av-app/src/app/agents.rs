@@ -1102,6 +1102,7 @@ impl AppView {
 
         div()
             .id("approval-backdrop")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()

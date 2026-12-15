@@ -501,6 +501,7 @@ impl AppView {
 
         div()
             .id("change-password-backdrop")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()
@@ -1424,6 +1425,7 @@ impl AppView {
 
         div()
             .id("settings-backdrop")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()

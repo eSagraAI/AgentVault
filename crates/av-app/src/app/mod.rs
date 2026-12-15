@@ -2381,7 +2381,7 @@ impl Render for AppView {
             body = body.child(self.render_command_palette(cx));
         }
         if self.modal.is_some() {
-            body = body.child(self.render_modal(cx));
+            body = body.child(self.render_modal(window, cx));
         }
         if self.confirm_delete.is_some() {
             body = body.child(self.render_delete_confirm(cx));
