@@ -11,6 +11,10 @@ Todos los cambios notables de AgentVault se documentan aquí. Formato basado en 
 - **Bandeja del sistema al cerrar**: con **Seguir en segundo plano al cerrar** activo, cerrar la ventana oculta AgentVault en la bandeja del sistema con menú localizado **Abrir AgentVault / Salir de AgentVault**; clic izquierdo o doble clic restaura la ventana. Si la bandeja no está disponible, se mantiene el comportamiento de minimizar con aviso.
 - **Iconos automáticos de sitios**: los logins con URL muestran el icono de su sitio en la lista, el detalle, el resumen y la papelera. La app descarga el favicon directamente del propio dominio (sin servicios de terceros, sin cookies ni redirecciones, con `Referer` del sitio), descubre `<link rel="icon">` en la página, valida que el destino sea HTTPS público, limita tiempo y tamaño, normaliza la imagen a PNG 64×64 y la cachea en `icons/<sha256(host)>.png`; si no hay icono, usa un monograma determinista. Ajuste **Iconos de sitios** activado por defecto y botón **Refrescar** en Ajustes para limpiar la caché.
 
+### Fixed
+
+- **Edición de campos largos y scroll de modales**: los campos de una línea (URL, contraseña, título, etc.) muestran el final del texto y el cursor al editarlos cuando el valor excede el ancho, con indicador `…`, en lugar de ocultar lo que se escribe; los backdrops de modales bloquean la interacción y el scroll con la interfaz de fondo.
+
 ## [0.1.1] - 2026-12-15
 
 ### Added
