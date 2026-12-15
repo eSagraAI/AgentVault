@@ -1,5 +1,5 @@
 PackageIdentifier: eSagraAI.AgentVault
-PackageVersion: 0.1.1
+PackageVersion: 0.2.0
 PackageLocale: en-US
 Publisher: AgentVault contributors
 PublisherUrl: https://github.com/eSagraAI/AgentVault
@@ -21,6 +21,6 @@ Tags:
   - rust
   - local-first
   - zero-knowledge
-ReleaseNotesUrl: https://github.com/eSagraAI/AgentVault/releases/tag/v0.1.1
+ReleaseNotesUrl: https://github.com/eSagraAI/AgentVault/releases/tag/v0.2.0
 ManifestType: defaultLocale
 ManifestVersion: 1.4.0

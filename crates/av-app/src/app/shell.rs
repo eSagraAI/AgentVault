@@ -1603,6 +1603,41 @@ impl AppView {
                         .flex()
                         .items_center()
                         .gap(px(6.0))
+                        .when(kind == ItemKind::Login, |controls| {
+                            controls.child(
+                                div()
+                                    .id("detail-autofill")
+                                    .role(Role::Button)
+                                    .aria_label(t("Autocompletar login", "Autofill login"))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(7.0))
+                                    .h(px(36.0))
+                                    .px(px(12.0))
+                                    .rounded(px(11.0))
+                                    .bg(theme::alpha(theme::mint(), 0.10))
+                                    .border_1()
+                                    .border_color(theme::alpha(theme::mint(), 0.24))
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(theme::alpha(theme::mint(), 0.16)))
+                                    .active(|style| style.opacity(0.78))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.autofill_selected_item(item_id, cx);
+                                    }))
+                                    .child(components::icon(
+                                        "icons/spark.svg",
+                                        15.0,
+                                        rgb(theme::mint()),
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .font_weight(theme::WEIGHT_MEDIUM)
+                                            .text_color(rgb(theme::mint()))
+                                            .child(t("Autocompletar", "Autofill")),
+                                    ),
+                            )
+                        })
                         .child(components::icon_button(
                             "detail-toggle-favorite",
                             "icons/star.svg",

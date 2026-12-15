@@ -615,6 +615,12 @@ impl AppView {
         cx.notify();
     }
 
+    pub(crate) fn set_autofill_enabled_pref(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.preferences.autofill_enabled = enabled;
+        self.persist_preferences(cx);
+        cx.notify();
+    }
+
     pub(crate) fn set_check_updates_pref(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.preferences.check_updates = enabled;
         self.persist_preferences(cx);
@@ -1121,6 +1127,27 @@ impl AppView {
                             }),
                         ))
                         .into_any_element(),
+                ),
+                pref_row(
+                    t("Autocompletado", "Autofill").to_string(),
+                    Some(
+                        t(
+                            "Completa usuario y contraseña en el formulario enfocado de un navegador o app. En Windows, Ctrl+Shift+L actúa sobre la ventana activa; el botón Autocompletar funciona desde la app en cualquier plataforma.",
+                            "Fills username and password into the focused browser or app login form. On Windows, Ctrl+Shift+L acts on the active window; the in-app Autofill button works on every platform.",
+                        )
+                        .to_string(),
+                    ),
+                    toggle_switch(
+                        "pref-autofill",
+                        t("Autocompletado", "Autofill"),
+                        prefs.autofill_enabled,
+                        cx.listener(|this, _, _, cx| {
+                            this.set_autofill_enabled_pref(
+                                !this.preferences.autofill_enabled,
+                                cx,
+                            )
+                        }),
+                    ),
                 ),
                 pref_row(
                     t(

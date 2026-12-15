@@ -150,6 +150,14 @@ Además del invariante de que los agentes nunca reciben secretos, todas las cade
 - Limitación: si otra app leyó el portapapeles antes de la limpieza, no hay protección posible.
 - No se copia nada automáticamente sin acción del usuario o aprobación de agente.
 
+### 5.1 Autocompletado inteligente
+
+- El matching de candidatos es 100 % local y usa solo metadatos no secretos: título de la ventana externa, nombre del proceso y título/URLs/etiqueta de los logins. No consulta servicios externos ni envía el contenido enfocado a la red.
+- El autocompletado solo se activa por una acción explícita del usuario: botón **Autocompletar**, entrada de la command palette o atajo global `Ctrl+Shift+L` en Windows. El ajuste **Autocompletado** (activado por defecto) permite desactivarlo por completo.
+- Antes de insertar se exige una coincidencia local inequívoca; si hay varias coincidencias o ninguna supera el umbral, la app muestra un selector para que el usuario elija. Nunca se elige automáticamente entre credenciales ambiguas.
+- La inserción reutiliza la ruta directa (`SendInput` en Windows, `enigo` con verificación de foco en macOS/Linux X11): usuario, `Tab` y contraseña sin portapapeles. Si la ventana destino cambia o no puede enfocarse, falla cerrado con un aviso en la app.
+- El atajo global se registra con `RegisterHotKey` y solo actúa cuando una ventana externa tiene el foco; si AgentVault está bloqueada, muestra la pantalla de desbloqueo en lugar de insertar nada.
+
 ## 6. Generadores y TOTP
 
 - CSPRNG: `rand::rngs::OsRng` con muestreo por rechazo para índices uniformes (sin sesgo módulo).
