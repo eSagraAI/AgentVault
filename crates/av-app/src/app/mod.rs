@@ -1,3 +1,4 @@
+use crate::theme::MotionExt as _;
 mod agents;
 mod auth;
 mod components;
@@ -10,15 +11,19 @@ mod shell;
 
 use std::{path::PathBuf, time::Duration};
 
-use av_core::{ItemData, ItemDraft, ItemKind, LoginData, SecretString, VaultError, VaultSession};
+use av_core::{
+    AppPreferences, ItemData, ItemDraft, ItemKind, LanguagePreference, LoginData, SecretString,
+    ThemePreference, VaultError, VaultSession, load_preferences, resolve_preferences_path,
+    save_preferences,
+};
 use gpui::{
-    Animation, AnimationExt as _, ClipboardItem, Context, FocusHandle, KeyDownEvent, ObjectFit,
-    Render, Window, div, img, prelude::*, px, rgb,
+    Animation, ClipboardItem, Context, FocusHandle, KeyDownEvent, ObjectFit, Render, Window,
+    WindowAppearance, div, img, prelude::*, px, rgb,
 };
 use zeroize::Zeroize;
 
 use crate::{
-    i18n::{Locale, locale, set_locale, t},
+    i18n::{Locale, apply_language, locale, set_locale, t},
     t_fmt, theme,
 };
 
@@ -560,6 +565,7 @@ pub(crate) struct Toast {
 #[derive(Clone)]
 pub(crate) enum PaletteAction {
     NewLogin,
+    OpenSettings,
     Lock,
     ShowOverview,
     ShowAll,
@@ -597,7 +603,7 @@ pub(crate) fn password_strength(password: &str) -> Strength {
         return Strength {
             score: 0,
             label: t("Sin contraseña", "No password"),
-            color: theme::FAINT,
+            color: theme::faint(),
         };
     }
     let length = password.chars().count();
@@ -629,10 +635,10 @@ pub(crate) fn password_strength(password: &str) -> Strength {
     }
     let score = score.min(4);
     let (label, color) = match score {
-        0 | 1 => (t("Débil", "Weak"), theme::DANGER),
-        2 => (t("Aceptable", "Fair"), theme::AMBER),
-        3 => (t("Buena", "Good"), theme::SKY),
-        _ => (t("Excelente", "Excellent"), theme::MINT),
+        0 | 1 => (t("Débil", "Weak"), theme::danger()),
+        2 => (t("Aceptable", "Fair"), theme::amber()),
+        3 => (t("Buena", "Good"), theme::sky()),
+        _ => (t("Excelente", "Excellent"), theme::mint()),
     };
     Strength {
         score,
@@ -665,6 +671,34 @@ pub(crate) fn friendly_error(error: &VaultError) -> String {
             err
         ),
         other => other.to_string(),
+    }
+}
+
+fn store_keychain_credential(
+    app: &mut AppView,
+    vault_path: &std::path::Path,
+    password: Option<&str>,
+    cx: &mut Context<AppView>,
+) {
+    if !app.preferences.keychain_unlock {
+        return;
+    }
+    let Some(password) = password else {
+        return;
+    };
+    match av_core::store_vault_password(vault_path, password) {
+        Ok(()) => app.keychain_available = true,
+        Err(err) => {
+            app.keychain_available = false;
+            app.show_toast(
+                t_fmt!(
+                    "No se pudo guardar la contraseña en el llavero del sistema: {}",
+                    "Could not save the password in the system keychain: {}",
+                    err
+                ),
+                cx,
+            );
+        }
     }
 }
 
@@ -701,21 +735,40 @@ pub struct AppView {
     pub(crate) last_target: Option<(crate::typing::WindowTarget, std::time::Instant)>,
     _ipc_server: Option<av_ipc::transport::IpcServer>,
     next_ticket: u64,
+    pub(crate) preferences: AppPreferences,
+    pub(crate) preferences_path: PathBuf,
+    pub(crate) settings_open: bool,
+    pub(crate) keychain_available: bool,
+    pub(crate) quitting: bool,
+    pub(crate) update_available: Option<crate::update::AvailableUpdate>,
+    pub(crate) update_checking: bool,
+    pub(crate) update_installing: bool,
+    pub(crate) update_message: Option<String>,
 }
 
 impl AppView {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let vault_path = av_core::resolve_vault_path();
+        let preferences_path = resolve_preferences_path();
+        let mut preferences = load_preferences(&preferences_path).unwrap_or_default();
+        preferences.validate();
+        apply_language(preferences.language);
+        theme::set_reduce_motion(preferences.reduce_motion);
         let screen = if vault_path.exists() {
             Screen::Locked
         } else {
             Screen::Onboarding
         };
+        let keychain_available = preferences.keychain_unlock
+            && av_core::load_vault_password(&vault_path)
+                .ok()
+                .flatten()
+                .is_some();
         let empty = String::new();
         let audit_log = agents::load_audit_log(&vault_path);
         let (ipc_tx, ipc_rx) = std::sync::mpsc::channel::<av_ipc::transport::IncomingRequest>();
         let ipc_server = av_ipc::transport::IpcServer::spawn(av_ipc::endpoint_name(), ipc_tx).ok();
-        let view = Self {
+        let mut view = Self {
             focus_handle: cx.focus_handle(),
             vault_path,
             screen,
@@ -748,6 +801,15 @@ impl AppView {
             last_target: None,
             _ipc_server: ipc_server,
             next_ticket: 0,
+            preferences,
+            preferences_path,
+            settings_open: false,
+            keychain_available,
+            quitting: false,
+            update_available: None,
+            update_checking: false,
+            update_installing: false,
+            update_message: None,
         };
 
         cx.spawn(async move |this, cx| {
@@ -788,10 +850,39 @@ impl AppView {
         })
         .detach();
 
+        if view.screen == Screen::Locked
+            && view.preferences.keychain_unlock
+            && view.keychain_available
+        {
+            view.unlock_with_keychain(cx);
+        }
+        if view.preferences.check_updates {
+            view.check_for_updates(cx);
+        }
+
         view
     }
 
     pub(crate) fn observe_bounds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            let Some(view) = view.upgrade() else {
+                return true;
+            };
+            let (quitting, background) = {
+                let app = view.read(cx);
+                (
+                    app.quitting,
+                    app.preferences.background_on_close && app.screen == Screen::Unlocked,
+                )
+            };
+            if background && !quitting {
+                window.minimize_window();
+                false
+            } else {
+                true
+            }
+        });
         self._bounds_subscription = Some(cx.observe_window_bounds(window, |view, window, cx| {
             let width = window.viewport_size().width / px(1.0);
             let height = window.viewport_size().height / px(1.0);
@@ -1012,7 +1103,12 @@ impl AppView {
                     return;
                 }
                 let path = self.vault_path.clone();
+                let path_for_keychain = path.clone();
                 let master = zeroize::Zeroizing::new(self.password.clone());
+                let keychain_secret = self
+                    .preferences
+                    .keychain_unlock
+                    .then(|| zeroize::Zeroizing::new(self.password.clone()));
                 self.busy = true;
                 self.error = None;
                 cx.notify();
@@ -1027,7 +1123,15 @@ impl AppView {
                     this.update(cx, |app, cx| {
                         app.busy = false;
                         match result {
-                            Ok(session) => app.on_unlocked(session),
+                            Ok(session) => {
+                                store_keychain_credential(
+                                    app,
+                                    &path_for_keychain,
+                                    keychain_secret.as_ref().map(|secret| secret.as_str()),
+                                    cx,
+                                );
+                                app.on_unlocked(session);
+                            }
                             Err(err) => app.error = Some(friendly_error(&err)),
                         }
                         cx.notify();
@@ -1049,7 +1153,12 @@ impl AppView {
                     return;
                 }
                 let path = self.vault_path.clone();
+                let path_for_keychain = path.clone();
                 let master = zeroize::Zeroizing::new(self.password.clone());
+                let keychain_secret = self
+                    .preferences
+                    .keychain_unlock
+                    .then(|| zeroize::Zeroizing::new(self.password.clone()));
                 self.busy = true;
                 self.error = None;
                 cx.notify();
@@ -1062,7 +1171,15 @@ impl AppView {
                     this.update(cx, |app, cx| {
                         app.busy = false;
                         match result {
-                            Ok(session) => app.on_unlocked(session),
+                            Ok(session) => {
+                                store_keychain_credential(
+                                    app,
+                                    &path_for_keychain,
+                                    keychain_secret.as_ref().map(|secret| secret.as_str()),
+                                    cx,
+                                );
+                                app.on_unlocked(session);
+                            }
                             Err(err) => app.error = Some(friendly_error(&err)),
                         }
                         cx.notify();
@@ -1072,6 +1189,53 @@ impl AppView {
                 .detach();
             }
             Screen::Unlocked => {}
+        }
+    }
+
+    pub(crate) fn unlock_with_keychain(&mut self, cx: &mut Context<Self>) {
+        if self.busy || self.screen != Screen::Locked {
+            return;
+        }
+        match av_core::load_vault_password(&self.vault_path) {
+            Ok(Some(secret)) => {
+                self.password.clear();
+                self.password.push_str(secret.expose());
+                self.submit_auth(cx);
+            }
+            Ok(None) => {
+                self.keychain_available = false;
+                self.error = Some(
+                    t(
+                        "No hay ninguna contraseña guardada en el llavero del sistema.",
+                        "No password is stored in the system keychain.",
+                    )
+                    .to_string(),
+                );
+                cx.notify();
+            }
+            Err(err) => {
+                self.keychain_available = false;
+                self.error = Some(t_fmt!(
+                    "No se pudo leer el llavero del sistema: {}",
+                    "Could not read the system keychain: {}",
+                    err
+                ));
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn persist_preferences(&mut self, cx: &mut Context<Self>) {
+        self.preferences.validate();
+        if let Err(err) = save_preferences(&self.preferences_path, &self.preferences) {
+            self.show_toast(
+                t_fmt!(
+                    "No se pudieron guardar las preferencias: {}",
+                    "Could not save preferences: {}",
+                    err
+                ),
+                cx,
+            );
         }
     }
 
@@ -1105,6 +1269,11 @@ impl AppView {
             Locale::En => Locale::Es,
         };
         set_locale(next);
+        self.preferences.language = match next {
+            Locale::Es => LanguagePreference::Es,
+            Locale::En => LanguagePreference::En,
+        };
+        self.persist_preferences(cx);
         cx.notify();
     }
 
@@ -1234,9 +1403,9 @@ impl AppView {
             .flex_none()
             .flex()
             .items_center()
-            .bg(theme::alpha(0x070C16, 0.74))
+            .bg(theme::inset(0.74))
             .border_b_1()
-            .border_color(theme::alpha(0xFFFFFF, 0.05))
+            .border_color(theme::tint(0.05))
             .child(
                 div()
                     .id("titlebar-drag")
@@ -1253,14 +1422,14 @@ impl AppView {
                         div()
                             .text_size(px(12.0))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                            .text_color(rgb(theme::TEXT_SOFT))
+                            .text_color(rgb(theme::text_soft()))
                             .child("AgentVault"),
                     )
-                    .child(div().size(px(3.0)).rounded_full().bg(rgb(theme::FAINT)))
+                    .child(div().size(px(3.0)).rounded_full().bg(rgb(theme::faint())))
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::muted()))
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .child(self.titlebar_context()),
@@ -1352,12 +1521,12 @@ impl AppView {
             }
         }
 
-        let commands: [(&str, &str, &'static str, u32, PaletteAction); 9] = [
+        let commands: [(&str, &str, &'static str, u32, PaletteAction); 10] = [
             (
                 t("Nuevo acceso", "New login"),
                 t("Crear un acceso nuevo", "Create a new login"),
                 "icons/plus.svg",
-                theme::MINT,
+                theme::mint(),
                 PaletteAction::NewLogin,
             ),
             (
@@ -1367,21 +1536,21 @@ impl AppView {
                     "General overview and agent access",
                 ),
                 "icons/shield.svg",
-                theme::MINT,
+                theme::mint(),
                 PaletteAction::ShowOverview,
             ),
             (
                 t("Ver todos los elementos", "View all items"),
                 t("Mostrar la lista completa", "Show the full list"),
                 "icons/grid.svg",
-                theme::SKY,
+                theme::sky(),
                 PaletteAction::ShowAll,
             ),
             (
                 t("Ver favoritos", "View favorites"),
                 t("Elementos marcados con estrella", "Starred items"),
                 "icons/star.svg",
-                theme::AMBER,
+                theme::amber(),
                 PaletteAction::ShowFavorites,
             ),
             (
@@ -1391,14 +1560,14 @@ impl AppView {
                     "Temporary permissions and history",
                 ),
                 "icons/spark.svg",
-                theme::VIOLET,
+                theme::violet(),
                 PaletteAction::ShowAgents,
             ),
             (
                 t("Abrir generador", "Open generator"),
                 t("Contraseñas y frases de paso", "Passwords and passphrases"),
                 "icons/key.svg",
-                theme::MINT,
+                theme::mint(),
                 PaletteAction::OpenGenerator,
             ),
             (
@@ -1408,7 +1577,7 @@ impl AppView {
                     "Re-wrap the vault key",
                 ),
                 "icons/shield.svg",
-                theme::MINT,
+                theme::mint(),
                 PaletteAction::ChangePassword,
             ),
             (
@@ -1418,23 +1587,30 @@ impl AppView {
                     "JSON for your agent client",
                 ),
                 "icons/spark.svg",
-                theme::VIOLET,
+                theme::violet(),
                 PaletteAction::CopyMcpConfig,
+            ),
+            (
+                t("Abrir ajustes", "Open settings"),
+                t(
+                    "Tema, idioma, seguridad y actualizaciones",
+                    "Theme, language, security and updates",
+                ),
+                "icons/settings.svg",
+                theme::sky(),
+                PaletteAction::OpenSettings,
             ),
             (
                 t("Bloquear bóveda", "Lock vault"),
                 t("Cerrar la sesión", "Close the session"),
                 "icons/log-out.svg",
-                theme::DANGER,
+                theme::danger(),
                 PaletteAction::Lock,
             ),
         ];
 
         for (title, subtitle, icon_path, accent, action) in commands {
-            if entries.len() >= 10 {
-                break;
-            }
-            if matches(title, subtitle) {
+            if matches(title, subtitle) && entries.len() < 10 {
                 entries.push(PaletteEntry {
                     title: title.to_string(),
                     subtitle: subtitle.to_string(),
@@ -1476,6 +1652,7 @@ impl AppView {
         self.command_palette = None;
         match action {
             PaletteAction::NewLogin => self.open_add_modal(window, cx),
+            PaletteAction::OpenSettings => self.open_settings(window, cx),
             PaletteAction::Lock => self.lock_vault(cx),
             PaletteAction::ShowOverview => self.set_filter(Filter::Overview, cx),
             PaletteAction::ShowAll => self.set_filter(Filter::All, cx),
@@ -1645,6 +1822,12 @@ impl AppView {
         if self.generator.is_some() {
             if key == "escape" {
                 self.close_generator(cx);
+            }
+            return;
+        }
+        if self.settings_open {
+            if key == "escape" {
+                self.close_settings(cx);
             }
             return;
         }
@@ -1889,6 +2072,22 @@ impl Render for AppView {
         self.viewport_width = window.viewport_size().width / px(1.0);
         self.viewport_height = window.viewport_size().height / px(1.0);
 
+        let is_light = match self.preferences.theme {
+            ThemePreference::Dark => false,
+            ThemePreference::Light => true,
+            ThemePreference::System => matches!(
+                window.appearance(),
+                WindowAppearance::Light | WindowAppearance::VibrantLight
+            ),
+        };
+        theme::set_light(is_light);
+        theme::set_reduce_motion(self.preferences.reduce_motion);
+        cx.set_window_appearance(Some(if is_light {
+            WindowAppearance::Light
+        } else {
+            WindowAppearance::Dark
+        }));
+
         let mut root = div()
             .id("agentvault-root")
             .track_focus(&self.focus_handle)
@@ -1896,15 +2095,25 @@ impl Render for AppView {
             .relative()
             .size_full()
             .overflow_hidden()
-            .bg(rgb(theme::INK))
+            .bg(rgb(theme::bg()))
             .font_family(theme::ui_font())
-            .text_color(rgb(theme::TEXT))
+            .text_color(rgb(theme::text()))
             .child(
-                div().absolute().top_0().left_0().size_full().child(
-                    img("branding/aurora-bg.png")
-                        .size_full()
-                        .object_fit(ObjectFit::Cover),
-                ),
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .when(is_light, |element| {
+                        element.bg(theme::light_background_gradient())
+                    })
+                    .when(!is_light, |element| {
+                        element.child(
+                            img("branding/aurora-bg.png")
+                                .size_full()
+                                .object_fit(ObjectFit::Cover),
+                        )
+                    }),
             );
 
         let content = match self.screen {
@@ -1935,6 +2144,9 @@ impl Render for AppView {
         }
         if self.generator.is_some() {
             body = body.child(self.render_generator(cx));
+        }
+        if self.settings_open {
+            body = body.child(self.render_settings(cx));
         }
         if self.change_password.is_some() {
             body = body.child(self.render_change_password(cx));
@@ -1967,7 +2179,7 @@ fn titlebar_button(
             if danger {
                 style.bg(rgb(0xC43B45))
             } else {
-                style.bg(theme::alpha(0xFFFFFF, 0.07))
+                style.bg(theme::tint(0.07))
             }
         })
         .window_control_area(area)
@@ -1975,9 +2187,9 @@ fn titlebar_button(
             icon_path,
             icon_size,
             if danger {
-                rgb(theme::TEXT)
+                rgb(theme::text())
             } else {
-                rgb(theme::TEXT_SOFT)
+                rgb(theme::text_soft())
             },
         ))
 }
@@ -1994,18 +2206,22 @@ impl AppView {
             .px(px(16.0))
             .py(px(12.0))
             .rounded(px(14.0))
-            .bg(rgb(0x0F1B2D))
+            .bg(rgb(theme::input_bg()))
             .border_1()
-            .border_color(theme::alpha(theme::MINT, 0.28))
+            .border_color(theme::alpha(theme::mint(), 0.28))
             .shadow(theme::shadow_card())
-            .child(components::icon("icons/check.svg", 16.0, rgb(theme::MINT)))
+            .child(components::icon(
+                "icons/check.svg",
+                16.0,
+                rgb(theme::mint()),
+            ))
             .child(
                 div()
                     .text_size(px(13.0))
                     .font_weight(theme::WEIGHT_MEDIUM)
                     .child(toast.message.clone()),
             )
-            .with_animation(
+            .motion(
                 "toast-in",
                 Animation::new(Duration::from_millis(260)).with_easing(gpui::ease_out_quint()),
                 |element, delta| element.opacity(delta),

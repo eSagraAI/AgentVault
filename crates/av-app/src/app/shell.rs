@@ -1,3 +1,4 @@
+use crate::theme::MotionExt as _;
 use std::time::Duration;
 
 use super::{AppView, Field, Filter, components};
@@ -7,8 +8,8 @@ use crate::{
 };
 use av_core::{Item, ItemData, ItemKind, ItemSummary, VaultStats};
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Context, Div, MouseButton, SharedString, div,
-    ease_out_quint, prelude::*, pulsating_between, px, rgb,
+    Animation, AnyElement, Context, Div, MouseButton, SharedString, div, ease_out_quint,
+    prelude::*, pulsating_between, px, rgb,
 };
 
 impl AppView {
@@ -67,7 +68,7 @@ impl AppView {
                     .child(self.render_topbar(cx))
                     .child(body),
             )
-            .with_animation(
+            .motion(
                 "shell-enter",
                 Animation::new(Duration::from_millis(420)).with_easing(ease_out_quint()),
                 |element, delta| element.opacity(delta),
@@ -90,7 +91,7 @@ impl AppView {
             .py(px(18.0))
             .bg(theme::sidebar_gradient())
             .border_r_1()
-            .border_color(theme::alpha(0xFFFFFF, 0.06))
+            .border_color(theme::tint(0.06))
             .child(
                 div()
                     .flex()
@@ -106,14 +107,14 @@ impl AppView {
                                 div()
                                     .text_size(px(16.5))
                                     .font_weight(theme::WEIGHT_BOLD)
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .child("Agent"),
                             )
                             .child(
                                 div()
                                     .text_size(px(16.5))
                                     .font_weight(theme::WEIGHT_BOLD)
-                                    .text_color(rgb(theme::MINT))
+                                    .text_color(rgb(theme::mint()))
                                     .child("Vault"),
                             ),
                     ),
@@ -128,15 +129,15 @@ impl AppView {
                     .px(px(10.0))
                     .py(px(8.0))
                     .rounded(px(11.0))
-                    .bg(theme::alpha(theme::MINT, 0.06))
+                    .bg(theme::alpha(theme::mint(), 0.06))
                     .border_1()
-                    .border_color(theme::alpha(theme::MINT, 0.14))
+                    .border_color(theme::alpha(theme::mint(), 0.14))
                     .child(
                         div()
                             .size(px(6.0))
                             .rounded_full()
-                            .bg(rgb(theme::MINT))
-                            .with_animation(
+                            .bg(rgb(theme::mint()))
+                            .motion(
                                 "sidebar-status-pulse",
                                 Animation::new(Duration::from_secs(3))
                                     .repeat()
@@ -149,7 +150,7 @@ impl AppView {
                         div()
                             .text_size(px(11.5))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                            .text_color(rgb(theme::TEXT_SOFT))
+                            .text_color(rgb(theme::text_soft()))
                             .child(
                                 self.session
                                     .as_ref()
@@ -176,7 +177,7 @@ impl AppView {
                         t("Resumen", "Overview"),
                         None,
                         Filter::Overview,
-                        theme::MINT,
+                        theme::mint(),
                         cx,
                     ))
                     .child(self.nav_item(
@@ -185,7 +186,7 @@ impl AppView {
                         t("Todos", "All"),
                         Some(stats.total_items),
                         Filter::All,
-                        theme::SKY,
+                        theme::sky(),
                         cx,
                     ))
                     .child(self.nav_item(
@@ -194,7 +195,7 @@ impl AppView {
                         t("Favoritos", "Favorites"),
                         Some(stats.favorites),
                         Filter::Favorites,
-                        theme::AMBER,
+                        theme::amber(),
                         cx,
                     ))
                     .child(self.nav_item(
@@ -203,7 +204,7 @@ impl AppView {
                         t("Agentes", "Agents"),
                         None,
                         Filter::Agents,
-                        theme::VIOLET,
+                        theme::violet(),
                         cx,
                     )),
             )
@@ -248,18 +249,18 @@ impl AppView {
                             .px(px(10.0))
                             .rounded(px(11.0))
                             .cursor_pointer()
-                            .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.045)))
+                            .hover(|style| style.bg(theme::tint(0.045)))
                             .active(|style| style.opacity(0.78))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_generator(window, cx);
                             }))
-                            .child(components::icon("icons/key.svg", 16.5, rgb(theme::MINT)))
+                            .child(components::icon("icons/key.svg", 16.5, rgb(theme::mint())))
                             .child(
                                 div()
                                     .flex_1()
                                     .text_size(px(13.0))
                                     .font_weight(theme::WEIGHT_MEDIUM)
-                                    .text_color(rgb(theme::TEXT_SOFT))
+                                    .text_color(rgb(theme::text_soft()))
                                     .child(t("Generador", "Generator")),
                             ),
                     )
@@ -273,22 +274,22 @@ impl AppView {
                             .px(px(10.0))
                             .rounded(px(11.0))
                             .cursor_pointer()
-                            .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.045)))
+                            .hover(|style| style.bg(theme::tint(0.045)))
                             .active(|style| style.opacity(0.78))
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_change_password(window, cx);
+                                this.open_settings(window, cx);
                             }))
                             .child(components::icon(
                                 "icons/settings.svg",
                                 16.5,
-                                rgb(theme::TEXT_SOFT),
+                                rgb(theme::text_soft()),
                             ))
                             .child(
                                 div()
                                     .flex_1()
                                     .text_size(px(13.0))
                                     .font_weight(theme::WEIGHT_MEDIUM)
-                                    .text_color(rgb(theme::TEXT_SOFT))
+                                    .text_color(rgb(theme::text_soft()))
                                     .child(t("Ajustes", "Settings")),
                             ),
                     )
@@ -302,7 +303,7 @@ impl AppView {
                             .px(px(10.0))
                             .rounded(px(11.0))
                             .cursor_pointer()
-                            .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.045)))
+                            .hover(|style| style.bg(theme::tint(0.045)))
                             .active(|style| style.opacity(0.78))
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_locale(cx)))
                             .child(
@@ -313,10 +314,10 @@ impl AppView {
                                     .justify_center()
                                     .rounded(px(5.0))
                                     .border_1()
-                                    .border_color(theme::alpha(0xFFFFFF, 0.14))
+                                    .border_color(theme::tint(0.14))
                                     .text_size(px(8.5))
                                     .font_weight(theme::WEIGHT_SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT_SOFT))
+                                    .text_color(rgb(theme::text_soft()))
                                     .child(locale().code().to_uppercase()),
                             )
                             .child(
@@ -324,13 +325,13 @@ impl AppView {
                                     .flex_1()
                                     .text_size(px(13.0))
                                     .font_weight(theme::WEIGHT_MEDIUM)
-                                    .text_color(rgb(theme::TEXT_SOFT))
+                                    .text_color(rgb(theme::text_soft()))
                                     .child(t("Idioma", "Language")),
                             )
                             .child(
                                 div()
                                     .text_size(px(10.5))
-                                    .text_color(rgb(theme::FAINT))
+                                    .text_color(rgb(theme::faint()))
                                     .child(locale().label()),
                             ),
                     ),
@@ -349,26 +350,26 @@ impl AppView {
                     .px(px(10.0))
                     .rounded(px(11.0))
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.055)))
+                    .hover(|style| style.bg(theme::tint(0.055)))
                     .active(|style| style.opacity(0.76))
                     .on_click(cx.listener(|this, _, _, cx| this.lock_vault(cx)))
                     .child(components::icon(
                         "icons/log-out.svg",
                         16.0,
-                        rgb(theme::TEXT_SOFT),
+                        rgb(theme::text_soft()),
                     ))
                     .child(
                         div()
                             .flex_1()
                             .text_size(px(13.0))
                             .font_weight(theme::WEIGHT_MEDIUM)
-                            .text_color(rgb(theme::TEXT_SOFT))
+                            .text_color(rgb(theme::text_soft()))
                             .child(t("Bloquear bóveda", "Lock vault")),
                     )
                     .child(
                         div()
                             .text_size(px(10.0))
-                            .text_color(rgb(theme::FAINT))
+                            .text_color(rgb(theme::faint()))
                             .child("Ctrl+L"),
                     ),
             );
@@ -389,28 +390,28 @@ impl AppView {
             .py(px(14.0))
             .bg(theme::sidebar_gradient())
             .border_r_1()
-            .border_color(theme::alpha(0xFFFFFF, 0.06))
+            .border_color(theme::tint(0.06))
             .child(div().mb(px(4.0)).child(components::brand_mark(34.0)))
             .child(self.rail_nav(
                 "rail-overview",
                 "icons/shield.svg",
                 Filter::Overview,
-                theme::MINT,
+                theme::mint(),
                 cx,
             ))
-            .child(self.rail_nav("rail-all", "icons/grid.svg", Filter::All, theme::SKY, cx))
+            .child(self.rail_nav("rail-all", "icons/grid.svg", Filter::All, theme::sky(), cx))
             .child(self.rail_nav(
                 "rail-favorites",
                 "icons/star.svg",
                 Filter::Favorites,
-                theme::AMBER,
+                theme::amber(),
                 cx,
             ))
             .child(self.rail_nav(
                 "rail-agents",
                 "icons/spark.svg",
                 Filter::Agents,
-                theme::VIOLET,
+                theme::violet(),
                 cx,
             ))
             .child(
@@ -422,12 +423,12 @@ impl AppView {
                     .size(px(42.0))
                     .rounded(px(12.0))
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme::alpha(theme::MINT, 0.10)))
+                    .hover(|style| style.bg(theme::alpha(theme::mint(), 0.10)))
                     .active(|style| style.opacity(0.78))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_generator(window, cx);
                     }))
-                    .child(components::icon("icons/key.svg", 18.0, rgb(theme::MINT))),
+                    .child(components::icon("icons/key.svg", 18.0, rgb(theme::mint()))),
             )
             .child(
                 div()
@@ -438,14 +439,14 @@ impl AppView {
                     .size(px(42.0))
                     .rounded(px(12.0))
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.07)))
+                    .hover(|style| style.bg(theme::tint(0.07)))
                     .active(|style| style.opacity(0.78))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_locale(cx)))
                     .child(
                         div()
                             .text_size(px(10.5))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                            .text_color(rgb(theme::TEXT_SOFT))
+                            .text_color(rgb(theme::text_soft()))
                             .child(locale().code().to_uppercase()),
                     ),
             )
@@ -458,15 +459,15 @@ impl AppView {
                     .size(px(42.0))
                     .rounded(px(12.0))
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.07)))
+                    .hover(|style| style.bg(theme::tint(0.07)))
                     .active(|style| style.opacity(0.78))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_change_password(window, cx);
+                        this.open_settings(window, cx);
                     }))
                     .child(components::icon(
                         "icons/settings.svg",
                         18.0,
-                        rgb(theme::TEXT_SOFT),
+                        rgb(theme::text_soft()),
                     )),
             )
             .child(
@@ -474,7 +475,7 @@ impl AppView {
                     .my(px(2.0))
                     .w(px(26.0))
                     .h(px(1.0))
-                    .bg(theme::alpha(0xFFFFFF, 0.07)),
+                    .bg(theme::tint(0.07)),
             )
             .children(ItemKind::all().iter().map(|kind| {
                 self.rail_nav(
@@ -486,12 +487,7 @@ impl AppView {
                 )
             }))
             .child(div().flex_1())
-            .child(
-                div()
-                    .w(px(26.0))
-                    .h(px(1.0))
-                    .bg(theme::alpha(0xFFFFFF, 0.07)),
-            )
+            .child(div().w(px(26.0)).h(px(1.0)).bg(theme::tint(0.07)))
             .child(
                 div()
                     .id("rail-lock")
@@ -501,13 +497,13 @@ impl AppView {
                     .size(px(42.0))
                     .rounded(px(12.0))
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme::alpha(theme::DANGER, 0.10)))
+                    .hover(|style| style.bg(theme::alpha(theme::danger(), 0.10)))
                     .active(|style| style.opacity(0.75))
                     .on_click(cx.listener(|this, _, _, cx| this.lock_vault(cx)))
                     .child(components::icon(
                         "icons/log-out.svg",
                         17.0,
-                        rgb(theme::TEXT_SOFT),
+                        rgb(theme::text_soft()),
                     )),
             )
             .into_any_element()
@@ -534,19 +530,19 @@ impl AppView {
             .border_color(if active {
                 theme::alpha(accent, 0.22)
             } else {
-                theme::alpha(0xFFFFFF, 0.0)
+                theme::tint(0.0)
             })
             .bg(if active {
                 theme::alpha(accent, 0.11)
             } else {
-                theme::alpha(0xFFFFFF, 0.0)
+                theme::tint(0.0)
             })
             .cursor_pointer()
             .hover(|style| {
                 style.bg(if active {
                     theme::alpha(accent, 0.15)
                 } else {
-                    theme::alpha(0xFFFFFF, 0.05)
+                    theme::tint(0.05)
                 })
             })
             .active(|style| style.opacity(0.78))
@@ -557,7 +553,7 @@ impl AppView {
                 if active {
                     rgb(accent)
                 } else {
-                    rgb(theme::MUTED)
+                    rgb(theme::muted())
                 },
             ))
             .into_any_element()
@@ -579,7 +575,7 @@ impl AppView {
         let fg = if active {
             rgb(accent)
         } else {
-            rgb(theme::MUTED)
+            rgb(theme::muted())
         };
         div()
             .id(id)
@@ -593,19 +589,19 @@ impl AppView {
             .border_color(if active {
                 theme::alpha(accent, 0.20)
             } else {
-                theme::alpha(0xFFFFFF, 0.0)
+                theme::tint(0.0)
             })
             .bg(if active {
                 theme::alpha(accent, 0.10)
             } else {
-                theme::alpha(0xFFFFFF, 0.0)
+                theme::tint(0.0)
             })
             .cursor_pointer()
             .hover(|style| {
                 style.bg(if active {
                     theme::alpha(accent, 0.14)
                 } else {
-                    theme::alpha(0xFFFFFF, 0.045)
+                    theme::tint(0.045)
                 })
             })
             .active(|style| style.opacity(0.78))
@@ -622,9 +618,9 @@ impl AppView {
                         theme::WEIGHT_MEDIUM
                     })
                     .text_color(if active {
-                        rgb(theme::TEXT)
+                        rgb(theme::text())
                     } else {
-                        rgb(theme::TEXT_SOFT)
+                        rgb(theme::text_soft())
                     })
                     .whitespace_nowrap()
                     .text_ellipsis()
@@ -636,7 +632,7 @@ impl AppView {
                     .text_color(if active {
                         theme::alpha(accent, 0.85)
                     } else {
-                        theme::alpha(theme::FAINT, 0.9)
+                        theme::alpha(theme::faint(), 0.9)
                     })
                     .child(count.to_string())
             }))
@@ -665,9 +661,9 @@ impl AppView {
                 "icons/search.svg",
                 16.0,
                 if search_active {
-                    rgb(theme::MINT)
+                    rgb(theme::mint())
                 } else {
-                    rgb(theme::MUTED)
+                    rgb(theme::muted())
                 },
             ));
 
@@ -676,7 +672,7 @@ impl AppView {
                 .flex_1()
                 .min_w(px(0.0))
                 .text_size(px(13.0))
-                .text_color(rgb(theme::FAINT))
+                .text_color(rgb(theme::faint()))
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .child(if compact {
@@ -696,7 +692,7 @@ impl AppView {
                 .child(
                     div()
                         .text_size(px(13.5))
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .whitespace_nowrap()
                         .child(self.search_query.clone()),
                 )
@@ -706,7 +702,7 @@ impl AppView {
                             .w(px(1.5))
                             .h(px(16.0))
                             .rounded_full()
-                            .bg(rgb(theme::MINT)),
+                            .bg(rgb(theme::mint())),
                     )
                 })
                 .into_any_element()
@@ -719,9 +715,9 @@ impl AppView {
                     .py(px(2.0))
                     .rounded(px(6.0))
                     .border_1()
-                    .border_color(theme::alpha(0xFFFFFF, 0.09))
+                    .border_color(theme::tint(0.09))
                     .text_size(px(10.0))
-                    .text_color(rgb(theme::FAINT))
+                    .text_color(rgb(theme::faint()))
                     .child("/"),
             );
         }
@@ -736,11 +732,11 @@ impl AppView {
             .when(narrow, |element| element.w(px(40.0)))
             .when(!narrow, |element| element.px(px(11.0)))
             .rounded(px(12.0))
-            .bg(theme::alpha(0xFFFFFF, 0.035))
+            .bg(theme::tint(0.035))
             .border_1()
-            .border_color(theme::alpha(0xFFFFFF, 0.08))
+            .border_color(theme::tint(0.08))
             .cursor_pointer()
-            .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.07)))
+            .hover(|style| style.bg(theme::tint(0.07)))
             .active(|style| style.opacity(0.78))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.open_command_palette(window, cx);
@@ -748,14 +744,14 @@ impl AppView {
             .child(components::icon(
                 "icons/spark.svg",
                 14.0,
-                rgb(theme::VIOLET),
+                rgb(theme::violet()),
             ))
             .when(!narrow, |element| {
                 element.child(
                     div()
                         .text_size(px(11.0))
                         .font_weight(theme::WEIGHT_SEMIBOLD)
-                        .text_color(rgb(theme::MUTED))
+                        .text_color(rgb(theme::muted()))
                         .child("Ctrl K"),
                 )
             });
@@ -770,11 +766,11 @@ impl AppView {
             .when(narrow, |element| element.w(px(40.0)))
             .when(!narrow, |element| element.px(px(11.0)))
             .rounded(px(12.0))
-            .bg(theme::alpha(theme::VIOLET, 0.09))
+            .bg(theme::alpha(theme::violet(), 0.09))
             .border_1()
-            .border_color(theme::alpha(theme::VIOLET, 0.20))
+            .border_color(theme::alpha(theme::violet(), 0.20))
             .cursor_pointer()
-            .hover(|style| style.bg(theme::alpha(theme::VIOLET, 0.15)))
+            .hover(|style| style.bg(theme::alpha(theme::violet(), 0.15)))
             .active(|style| style.opacity(0.78))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.set_filter(Filter::Agents, cx);
@@ -782,18 +778,18 @@ impl AppView {
             .child(components::icon(
                 "icons/spark.svg",
                 14.0,
-                rgb(theme::VIOLET),
+                rgb(theme::violet()),
             ))
             .when(!narrow, |element| {
                 element.child(
                     div()
                         .text_size(px(12.0))
                         .font_weight(theme::WEIGHT_SEMIBOLD)
-                        .text_color(rgb(theme::TEXT_SOFT))
+                        .text_color(rgb(theme::text_soft()))
                         .child(t("Agentes", "Agents")),
                 )
             })
-            .child(div().size(px(5.0)).rounded_full().bg(rgb(theme::MINT)));
+            .child(div().size(px(5.0)).rounded_full().bg(rgb(theme::mint())));
 
         let new_button = div()
             .id("new-login")
@@ -806,21 +802,25 @@ impl AppView {
             .when(!narrow, |element| element.px(px(15.0)))
             .rounded(px(12.0))
             .bg(theme::primary_gradient())
-            .text_color(rgb(theme::INK))
+            .text_color(rgb(theme::ink()))
             .text_size(px(13.0))
             .font_weight(theme::WEIGHT_SEMIBOLD)
-            .shadow(vec![theme::glow(theme::MINT, 0.18)])
+            .shadow(vec![theme::glow(theme::mint(), 0.18)])
             .cursor_pointer()
             .hover(|style| style.opacity(0.93))
             .active(|style| style.opacity(0.84))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.open_add_modal(window, cx);
             }))
-            .child(components::icon("icons/plus.svg", 15.0, rgb(theme::INK)))
+            .child(components::icon("icons/plus.svg", 15.0, rgb(theme::ink())))
             .when(!narrow, |element| {
                 element.child(t("Nuevo acceso", "New login"))
             });
 
+        let update_version = self
+            .update_available
+            .as_ref()
+            .map(|update| update.version.clone());
         let controls = div()
             .flex()
             .flex_none()
@@ -828,6 +828,38 @@ impl AppView {
             .gap(px(if compact { 8.0 } else { 10.0 }))
             .child(command_button)
             .child(agent_pill)
+            .when_some(update_version, |element, version| {
+                element.child(
+                    div()
+                        .id("topbar-update")
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(6.0))
+                        .h(px(40.0))
+                        .px(px(11.0))
+                        .rounded(px(12.0))
+                        .bg(theme::alpha(theme::amber(), 0.12))
+                        .border_1()
+                        .border_color(theme::alpha(theme::amber(), 0.26))
+                        .text_size(px(11.5))
+                        .font_weight(theme::WEIGHT_SEMIBOLD)
+                        .text_color(rgb(theme::amber()))
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme::alpha(theme::amber(), 0.18)))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_settings(window, cx);
+                        }))
+                        .child(components::icon(
+                            "icons/refresh.svg",
+                            13.0,
+                            rgb(theme::amber()),
+                        ))
+                        .when(!narrow, |element| {
+                            element.child(t_fmt!("Actualizar {}", "Update {}", version))
+                        }),
+                )
+            })
             .child(new_button);
 
         div()
@@ -839,7 +871,7 @@ impl AppView {
             .flex_none()
             .px(px(if narrow { 14.0 } else { 24.0 }))
             .border_b_1()
-            .border_color(theme::alpha(0xFFFFFF, 0.06))
+            .border_color(theme::tint(0.06))
             .child(search)
             .child(controls)
             .into_any_element()
@@ -868,16 +900,16 @@ impl AppView {
                             .justify_center()
                             .size(px(94.0))
                             .rounded(px(28.0))
-                            .bg(theme::alpha(theme::MINT, 0.07))
+                            .bg(theme::alpha(theme::mint(), 0.07))
                             .border_1()
-                            .border_color(theme::alpha(theme::MINT, 0.16))
+                            .border_color(theme::alpha(theme::mint(), 0.16))
                             .child(components::brand_mark(66.0)),
                     )
                     .child(
                         div()
                             .text_size(px(28.0))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child(t("Tu bóveda está lista", "Your vault is ready")),
                     )
                     .child(
@@ -886,7 +918,7 @@ impl AppView {
                             .text_align(gpui::TextAlign::Center)
                             .text_size(px(13.5))
                             .line_height(px(22.0))
-                            .text_color(rgb(theme::TEXT_SOFT))
+                            .text_color(rgb(theme::text_soft()))
                             .child(
                                 t(
                                     "Guarda tu primer acceso. Tus agentes solo verán lo que tú autorices.",
@@ -907,7 +939,7 @@ impl AppView {
                         )),
                     )
             )
-            .with_animation(
+            .motion(
                 "empty-vault-enter",
                 Animation::new(Duration::from_millis(460)).with_easing(ease_out_quint()),
                 |element, delta| element.opacity(delta).mt(px(12.0 * (1.0 - delta))),
@@ -933,18 +965,18 @@ impl AppView {
                         .justify_center()
                         .size(px(46.0))
                         .rounded(px(14.0))
-                        .bg(theme::alpha(0xFFFFFF, 0.04))
+                        .bg(theme::tint(0.04))
                         .child(components::icon(
                             "icons/search.svg",
                             20.0,
-                            rgb(theme::MUTED),
+                            rgb(theme::muted()),
                         )),
                 )
                 .child(
                     div()
                         .text_size(px(14.0))
                         .font_weight(theme::WEIGHT_SEMIBOLD)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(if self.search_query.is_empty() {
                             t("Nada por aquí todavía", "Nothing here yet")
                         } else {
@@ -956,7 +988,7 @@ impl AppView {
                         .text_size(px(12.0))
                         .line_height(px(18.0))
                         .text_align(gpui::TextAlign::Center)
-                        .text_color(rgb(theme::MUTED))
+                        .text_color(rgb(theme::muted()))
                         .child(if self.search_query.is_empty() {
                             t(
                                 "No hay elementos en esta categoría.",
@@ -995,8 +1027,8 @@ impl AppView {
             .flex()
             .flex_col()
             .border_r_1()
-            .border_color(theme::alpha(0xFFFFFF, 0.06))
-            .bg(theme::alpha(0x080F1B, 0.58));
+            .border_color(theme::tint(0.06))
+            .bg(theme::inset(0.58));
         let pane = if self.narrow_layout() {
             pane.w_full().flex_1().min_w(px(0.0))
         } else if self.compact_layout() {
@@ -1016,13 +1048,13 @@ impl AppView {
                     div()
                         .text_size(px(15.0))
                         .font_weight(theme::WEIGHT_SEMIBOLD)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(self.selected_filter.title()),
                 )
                 .child(
                     div()
                         .text_size(px(11.5))
-                        .text_color(rgb(theme::FAINT))
+                        .text_color(rgb(theme::faint()))
                         .child(t_fmt!(
                             "{} {}",
                             "{} {}",
@@ -1056,17 +1088,17 @@ impl AppView {
             .rounded(px(14.0))
             .border_1()
             .border_color(if selected {
-                theme::alpha(theme::MINT, 0.18)
+                theme::alpha(theme::mint(), 0.18)
             } else {
-                theme::alpha(0xFFFFFF, 0.0)
+                theme::tint(0.0)
             })
             .bg(if selected {
-                theme::alpha(0xFFFFFF, 0.065)
+                theme::tint(0.065)
             } else {
-                theme::alpha(0xFFFFFF, 0.0)
+                theme::tint(0.0)
             })
             .cursor_pointer()
-            .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.045)))
+            .hover(|style| style.bg(theme::tint(0.045)))
             .active(|style| style.opacity(0.82))
             .on_click(cx.listener(move |this, _, _, cx| this.select_item(id, cx)))
             .child(components::kind_tile(summary.kind, 38.0))
@@ -1081,7 +1113,7 @@ impl AppView {
                         div()
                             .text_size(px(13.5))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .child(summary.title.clone()),
@@ -1089,14 +1121,18 @@ impl AppView {
                     .child(
                         div()
                             .text_size(px(11.5))
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::muted()))
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .child(subtitle),
                     ),
             )
             .when(summary.favorite, |element| {
-                element.child(components::icon("icons/star.svg", 14.0, rgb(theme::AMBER)))
+                element.child(components::icon(
+                    "icons/star.svg",
+                    14.0,
+                    rgb(theme::amber()),
+                ))
             })
             .into_any_element()
     }
@@ -1114,19 +1150,19 @@ impl AppView {
             .child(components::icon(
                 "icons/shield.svg",
                 32.0,
-                rgb(theme::FAINT),
+                rgb(theme::faint()),
             ))
             .child(
                 div()
                     .text_size(px(15.0))
                     .font_weight(theme::WEIGHT_SEMIBOLD)
-                    .text_color(rgb(theme::TEXT_SOFT))
+                    .text_color(rgb(theme::text_soft()))
                     .child(t("Selecciona un elemento", "Select an item")),
             )
             .child(
                 div()
                     .text_size(px(12.5))
-                    .text_color(rgb(theme::MUTED))
+                    .text_color(rgb(theme::muted()))
                     .child(t(
                         "Elige un acceso de la lista para ver sus campos cifrados.",
                         "Choose a login from the list to view its encrypted fields.",
@@ -1460,7 +1496,7 @@ impl AppView {
                                 "detail-back",
                                 "icons/arrow-left.svg",
                                 18.0,
-                                rgb(theme::TEXT_SOFT),
+                                rgb(theme::text_soft()),
                                 cx.listener(|this, _, _, cx| {
                                     this.selected_item = None;
                                     this.reveal_current = false;
@@ -1480,7 +1516,7 @@ impl AppView {
                                     div()
                                         .text_size(px(24.0))
                                         .font_weight(theme::WEIGHT_SEMIBOLD)
-                                        .text_color(rgb(theme::TEXT))
+                                        .text_color(rgb(theme::text()))
                                         .whitespace_nowrap()
                                         .text_ellipsis()
                                         .child(item.title.clone()),
@@ -1495,7 +1531,7 @@ impl AppView {
                                         .whitespace_nowrap()
                                         .text_ellipsis()
                                         .text_size(px(12.5))
-                                        .text_color(rgb(theme::MUTED))
+                                        .text_color(rgb(theme::muted()))
                                         .child(div().size(px(5.0)).rounded_full().bg(rgb(accent)))
                                         .child(subtitle_line),
                                 ),
@@ -1512,9 +1548,9 @@ impl AppView {
                             "icons/star.svg",
                             16.0,
                             if item.favorite {
-                                rgb(theme::AMBER)
+                                rgb(theme::amber())
                             } else {
-                                rgb(theme::MUTED)
+                                rgb(theme::muted())
                             },
                             cx.listener(|this, _, _, cx| this.toggle_favorite_selected(cx)),
                         ))
@@ -1522,7 +1558,7 @@ impl AppView {
                             "detail-edit",
                             "icons/edit.svg",
                             16.0,
-                            rgb(theme::TEXT_SOFT),
+                            rgb(theme::text_soft()),
                             cx.listener(move |this, _, window, cx| {
                                 this.open_edit_modal(item_id, window, cx);
                             }),
@@ -1531,7 +1567,7 @@ impl AppView {
                             "detail-delete",
                             "icons/trash.svg",
                             16.0,
-                            rgb(theme::DANGER),
+                            rgb(theme::danger()),
                             cx.listener(move |this, _, _, cx| {
                                 this.request_delete(item_id, delete_title.clone(), cx);
                             }),
@@ -1545,15 +1581,15 @@ impl AppView {
                                 .h(px(36.0))
                                 .px(px(12.0))
                                 .rounded(px(11.0))
-                                .bg(theme::alpha(0xFFFFFF, if reveal { 0.075 } else { 0.04 }))
+                                .bg(theme::tint(if reveal { 0.075 } else { 0.04 }))
                                 .border_1()
                                 .border_color(if reveal {
-                                    theme::alpha(theme::MINT, 0.36)
+                                    theme::alpha(theme::mint(), 0.36)
                                 } else {
-                                    theme::alpha(0xFFFFFF, 0.08)
+                                    theme::tint(0.08)
                                 })
                                 .cursor_pointer()
-                                .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.085)))
+                                .hover(|style| style.bg(theme::tint(0.085)))
                                 .active(|style| style.opacity(0.78))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.reveal_current = !this.reveal_current;
@@ -1563,9 +1599,9 @@ impl AppView {
                                     reveal_icon,
                                     15.0,
                                     if reveal {
-                                        rgb(theme::MINT)
+                                        rgb(theme::mint())
                                     } else {
-                                        rgb(theme::TEXT_SOFT)
+                                        rgb(theme::text_soft())
                                     },
                                 ))
                                 .child(
@@ -1573,9 +1609,9 @@ impl AppView {
                                         .text_size(px(12.0))
                                         .font_weight(theme::WEIGHT_MEDIUM)
                                         .text_color(if reveal {
-                                            rgb(theme::MINT)
+                                            rgb(theme::mint())
                                         } else {
-                                            rgb(theme::TEXT_SOFT)
+                                            rgb(theme::text_soft())
                                         })
                                         .child(reveal_label),
                                 ),
@@ -1631,12 +1667,12 @@ impl AppView {
                     .child(components::icon(
                         "icons/lock.svg",
                         13.0,
-                        rgb(theme::FAINT),
+                        rgb(theme::faint()),
                     ))
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::FAINT))
+                            .text_color(rgb(theme::faint()))
                             .child(t(
                                 "Cifrado con XChaCha20-Poly1305 · el portapapeles se limpia a los 20 s.",
                                 "Encrypted with XChaCha20-Poly1305 · the clipboard clears after 20 s.",
@@ -1674,7 +1710,7 @@ fn totp_row(code: &av_core::TotpCode, item_id: uuid::Uuid, cx: &mut Context<AppV
                     div()
                         .text_size(px(10.5))
                         .font_weight(theme::WEIGHT_SEMIBOLD)
-                        .text_color(rgb(theme::FAINT))
+                        .text_color(rgb(theme::faint()))
                         .child(t_fmt!(
                             "CÓDIGO ACTUAL · caduca en {} s",
                             "CURRENT CODE · expires in {} s",
@@ -1686,7 +1722,7 @@ fn totp_row(code: &av_core::TotpCode, item_id: uuid::Uuid, cx: &mut Context<AppV
                         .font_family(theme::mono_font())
                         .text_size(px(24.0))
                         .font_weight(theme::WEIGHT_SEMIBOLD)
-                        .text_color(rgb(theme::MINT))
+                        .text_color(rgb(theme::mint()))
                         .child(formatted),
                 )
                 .child(
@@ -1694,7 +1730,7 @@ fn totp_row(code: &av_core::TotpCode, item_id: uuid::Uuid, cx: &mut Context<AppV
                         .w(px(220.0))
                         .h(px(4.0))
                         .rounded_full()
-                        .bg(theme::alpha(0xFFFFFF, 0.07))
+                        .bg(theme::tint(0.07))
                         .child(
                             div()
                                 .w(px(220.0 * progress))
@@ -1708,7 +1744,7 @@ fn totp_row(code: &av_core::TotpCode, item_id: uuid::Uuid, cx: &mut Context<AppV
             SharedString::from(format!("copy-totp-code-{item_id}")),
             "icons/copy.svg",
             16.0,
-            rgb(theme::MUTED),
+            rgb(theme::muted()),
             cx.listener(move |this, _, _, cx| {
                 this.copy_value(copy_value.clone(), true, cx);
             }),
@@ -1726,9 +1762,9 @@ fn detail_section(title: &'static str, rows: Vec<Div>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .rounded(px(18.0))
-                .bg(theme::alpha(0xFFFFFF, 0.03))
+                .bg(theme::tint(0.03))
                 .border_1()
-                .border_color(theme::alpha(0xFFFFFF, 0.06))
+                .border_color(theme::tint(0.06))
                 .overflow_hidden()
                 .children(rows),
         )
@@ -1760,9 +1796,9 @@ fn detail_row(
         .line_height(px(20.0))
         .whitespace_normal()
         .text_color(if has_value {
-            rgb(theme::TEXT)
+            rgb(theme::text())
         } else {
-            rgb(theme::FAINT)
+            rgb(theme::faint())
         })
         .child(display);
     if mono {
@@ -1776,9 +1812,7 @@ fn detail_row(
         .px(px(16.0))
         .py(px(12.0))
         .when(!first, |element| {
-            element
-                .border_t_1()
-                .border_color(theme::alpha(0xFFFFFF, 0.05))
+            element.border_t_1().border_color(theme::tint(0.05))
         })
         .child(
             div()
@@ -1791,7 +1825,7 @@ fn detail_row(
                     div()
                         .text_size(px(10.5))
                         .font_weight(theme::WEIGHT_SEMIBOLD)
-                        .text_color(rgb(theme::FAINT))
+                        .text_color(rgb(theme::faint()))
                         .child(label),
                 )
                 .child(value),
@@ -1803,7 +1837,7 @@ fn detail_row(
             copy_id,
             "icons/copy.svg",
             16.0,
-            rgb(theme::MUTED),
+            rgb(theme::muted()),
             cx.listener(move |this, _, _, cx| {
                 this.copy_value(copy_value.clone(), secret, cx);
             }),

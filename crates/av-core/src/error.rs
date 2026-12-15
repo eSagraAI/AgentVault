@@ -38,6 +38,10 @@ pub enum VaultError {
     #[error("cryptography error: {0}")]
     Crypto(String),
 
+    /// OS keychain credential store failure.
+    #[error("keychain error: {0}")]
+    Keychain(String),
+
     /// Filesystem failure.
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),

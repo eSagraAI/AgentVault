@@ -2,13 +2,14 @@
 
 use std::time::Duration;
 
+use crate::theme::MotionExt as _;
+
 use av_core::{
     MAX_PASSPHRASE_WORDS, MAX_PASSWORD_LENGTH, MIN_PASSPHRASE_WORDS, MIN_PASSWORD_LENGTH,
     PassphraseOptions, PasswordOptions, generate_passphrase, generate_password,
 };
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Context, SharedString, div, ease_out_quint,
-    prelude::*, px, rgb,
+    Animation, AnyElement, Context, SharedString, div, ease_out_quint, prelude::*, px, rgb,
 };
 use zeroize::Zeroize;
 
@@ -180,22 +181,22 @@ impl AppView {
                 .h(px(36.0))
                 .rounded(px(10.0))
                 .bg(if active {
-                    theme::alpha(theme::MINT, 0.14)
+                    theme::alpha(theme::mint(), 0.14)
                 } else {
-                    theme::alpha(0xFFFFFF, 0.0)
+                    theme::tint(0.0)
                 })
                 .border_1()
                 .border_color(if active {
-                    theme::alpha(theme::MINT, 0.28)
+                    theme::alpha(theme::mint(), 0.28)
                 } else {
-                    theme::alpha(0xFFFFFF, 0.0)
+                    theme::tint(0.0)
                 })
                 .text_size(px(12.5))
                 .font_weight(theme::WEIGHT_SEMIBOLD)
                 .text_color(if active {
-                    rgb(theme::MINT)
+                    rgb(theme::mint())
                 } else {
-                    rgb(theme::TEXT_SOFT)
+                    rgb(theme::text_soft())
                 })
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -352,7 +353,7 @@ impl AppView {
             .rounded(px(24.0))
             .bg(theme::card_gradient())
             .border_1()
-            .border_color(theme::alpha(0xFFFFFF, 0.11))
+            .border_color(theme::tint(0.11))
             .shadow(theme::shadow_modal())
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
@@ -373,13 +374,13 @@ impl AppView {
                                     .justify_center()
                                     .size(px(42.0))
                                     .rounded(px(13.0))
-                                    .bg(theme::alpha(theme::MINT, 0.11))
+                                    .bg(theme::alpha(theme::mint(), 0.11))
                                     .border_1()
-                                    .border_color(theme::alpha(theme::MINT, 0.22))
+                                    .border_color(theme::alpha(theme::mint(), 0.22))
                                     .child(components::icon(
                                         "icons/key.svg",
                                         19.0,
-                                        rgb(theme::MINT),
+                                        rgb(theme::mint()),
                                     )),
                             )
                             .child(
@@ -391,13 +392,13 @@ impl AppView {
                                         div()
                                             .text_size(px(19.0))
                                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                                            .text_color(rgb(theme::TEXT))
+                                            .text_color(rgb(theme::text()))
                                             .child(t("Generador", "Generator")),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(12.0))
-                                            .text_color(rgb(theme::MUTED))
+                                            .text_color(rgb(theme::muted()))
                                             .child(t(
                                                 "Generado en tu dispositivo con el CSPRNG del sistema.",
                                                 "Generated on your device with the system CSPRNG.",
@@ -409,7 +410,7 @@ impl AppView {
                         "generator-close",
                         "icons/close.svg",
                         16.0,
-                        rgb(theme::MUTED),
+                        rgb(theme::muted()),
                         cx.listener(|this, _, _, cx| this.close_generator(cx)),
                     )),
             )
@@ -419,9 +420,9 @@ impl AppView {
                     .gap(px(6.0))
                     .p(px(4.0))
                     .rounded(px(12.0))
-                    .bg(theme::alpha(0xFFFFFF, 0.035))
+                    .bg(theme::tint(0.035))
                     .border_1()
-                    .border_color(theme::alpha(0xFFFFFF, 0.07))
+                    .border_color(theme::tint(0.07))
                     .child(mode_tab(
                         GeneratorMode::Password,
                         t("Contraseña", "Password"),
@@ -439,14 +440,14 @@ impl AppView {
                     .gap(px(10.0))
                     .p(px(16.0))
                     .rounded(px(16.0))
-                    .bg(theme::alpha(0x060B14, 0.55))
+                    .bg(theme::inset(0.55))
                     .border_1()
-                    .border_color(theme::alpha(theme::MINT, 0.20))
+                    .border_color(theme::alpha(theme::mint(), 0.20))
                     .child(
                         div()
                             .text_size(px(10.5))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                            .text_color(rgb(theme::FAINT))
+                            .text_color(rgb(theme::faint()))
                             .child(t("RESULTADO", "RESULT")),
                     )
                     .child(
@@ -454,7 +455,7 @@ impl AppView {
                             .font_family(theme::mono_font())
                             .text_size(if password_mode { px(16.0) } else { px(15.0) })
                             .line_height(px(24.0))
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .whitespace_normal()
                             .child(if generator.output.is_empty() {
                                 "—".to_string()
@@ -470,7 +471,7 @@ impl AppView {
                             .child(
                                 div()
                                     .text_size(px(11.5))
-                                    .text_color(rgb(theme::MUTED))
+                                    .text_color(rgb(theme::muted()))
                                     .child(t_fmt!(
                                         "Entropía estimada: {:.1} bits{}",
                                         "Estimated entropy: {:.1} bits{}",
@@ -491,14 +492,14 @@ impl AppView {
                                         "generator-regenerate",
                                         "icons/refresh.svg",
                                         16.0,
-                                        rgb(theme::TEXT_SOFT),
+                                        rgb(theme::text_soft()),
                                         cx.listener(|this, _, _, cx| this.regenerate_generator(cx)),
                                     ))
                                     .child(components::icon_button(
                                         "generator-copy",
                                         "icons/copy.svg",
                                         16.0,
-                                        rgb(theme::TEXT_SOFT),
+                                        rgb(theme::text_soft()),
                                         cx.listener(move |this, _, _, cx| {
                                             this.copy_value(copy_output.clone(), true, cx);
                                         }),
@@ -515,7 +516,7 @@ impl AppView {
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::FAINT))
+                            .text_color(rgb(theme::faint()))
                             .child(t("Esc para cerrar", "Esc to close")),
                     )
                     .child(
@@ -537,7 +538,7 @@ impl AppView {
                             )),
                     ),
             )
-            .with_animation(
+            .motion(
                 "generator-enter",
                 Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
                 |element, delta| element.opacity(delta).mt(px(8.0 * (1.0 - delta))),
@@ -553,7 +554,7 @@ impl AppView {
             .items_center()
             .justify_center()
             .px(px(16.0))
-            .bg(theme::alpha(0x040811, 0.74))
+            .bg(theme::scrim(0.74))
             .on_click(cx.listener(|this, _, _, cx| this.close_generator(cx)))
             .child(card)
             .into_any_element()
@@ -576,13 +577,13 @@ fn stepper_row(
         .h(px(44.0))
         .px(px(12.0))
         .rounded(px(12.0))
-        .bg(theme::alpha(0xFFFFFF, 0.035))
+        .bg(theme::tint(0.035))
         .border_1()
-        .border_color(theme::alpha(0xFFFFFF, 0.07))
+        .border_color(theme::tint(0.07))
         .child(
             div()
                 .text_size(px(12.5))
-                .text_color(rgb(theme::TEXT_SOFT))
+                .text_color(rgb(theme::text_soft()))
                 .child(label),
         )
         .child(
@@ -597,7 +598,7 @@ fn stepper_row(
                         .text_align(gpui::TextAlign::Center)
                         .text_size(px(12.0))
                         .font_weight(theme::WEIGHT_SEMIBOLD)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(value),
                 )
                 .child(step_button("state-inc", "+", can_inc, on_inc)),
@@ -618,17 +619,17 @@ fn step_button(
         .justify_center()
         .size(px(28.0))
         .rounded(px(8.0))
-        .bg(theme::alpha(0xFFFFFF, if enabled { 0.06 } else { 0.025 }))
+        .bg(theme::tint(if enabled { 0.06 } else { 0.025 }))
         .text_size(px(15.0))
         .text_color(if enabled {
-            rgb(theme::TEXT_SOFT)
+            rgb(theme::text_soft())
         } else {
-            rgb(theme::FAINT)
+            rgb(theme::faint())
         })
         .when(enabled, |element| {
             element
                 .cursor_pointer()
-                .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.11)))
+                .hover(|style| style.bg(theme::tint(0.11)))
                 .on_click(on_click)
         })
         .child(label)
@@ -650,25 +651,25 @@ fn option_chip(
         .px(px(11.0))
         .rounded(px(10.0))
         .bg(if active {
-            theme::alpha(theme::MINT, 0.13)
+            theme::alpha(theme::mint(), 0.13)
         } else {
-            theme::alpha(0xFFFFFF, 0.035)
+            theme::tint(0.035)
         })
         .border_1()
         .border_color(if active {
-            theme::alpha(theme::MINT, 0.30)
+            theme::alpha(theme::mint(), 0.30)
         } else {
-            theme::alpha(0xFFFFFF, 0.07)
+            theme::tint(0.07)
         })
         .text_size(px(11.5))
         .font_weight(theme::WEIGHT_MEDIUM)
         .text_color(if active {
-            rgb(theme::MINT)
+            rgb(theme::mint())
         } else {
-            rgb(theme::TEXT_SOFT)
+            rgb(theme::text_soft())
         })
         .cursor_pointer()
-        .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.07)))
+        .hover(|style| style.bg(theme::tint(0.07)))
         .on_click(on_click)
         .child(label)
         .into_any_element()
