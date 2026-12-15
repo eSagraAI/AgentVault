@@ -54,7 +54,7 @@
 
 - **Windows（单用户安装程序，无需管理员）**：`AgentVault-Setup-0.1.0.exe`。将 `agentvault.exe`、`agentvault-mcp.exe` 和 `av.exe` 安装到 `%LOCALAPPDATA%\Programs\AgentVault`，创建快捷方式和卸载程序。使用 NSIS 构建。
 - **Windows 便携版**：`AgentVault-0.1.0-windows-x64.zip`，直接运行 `.exe`，无需安装。
-- **Linux**：使用 GPUI 原生依赖从源码构建（`cargo xtask release`）；应用、IPC、MCP 与 CLI 代码均可移植。如果发行版附带了 Linux 二进制，会在发布说明中注明。
+- **Linux x64**：`AgentVault-0.1.0-linux-x64.tar.gz`，包含 `agentvault`、`agentvault-mcp` 和 `av`（基于 Debian bookworm、glibc 构建）。GUI 需安装 GPUI 原生依赖（Wayland/X11、`libxkbcommon`、`fontconfig`、`freetype`、`libvulkan1`）；也可使用 `cargo xtask release` 从源码构建。
 - **完整性**：所有发布的产物都附带 `SHA256SUMS.txt`。
 - 项目不做代码签名或外部审计：打开 `.exe` 时 SmartScreen 可能提示警告；代码开源可审查。
 
@@ -193,7 +193,7 @@ AgentVault/
 ├── docs/
 │   ├── SECURITY.md
 │   └── MCP.md
-├── packaging/windows/         # 单用户 NSIS 安装程序（无需管理员）
+├── packaging/                 # 单用户 NSIS 安装程序与 winget 清单
 ├── scripts/                   # 本地入口脚本（sh + PowerShell）
 ├── .githooks/                 # 可选的本地 pre-commit / pre-push 钩子
 └── .github/                   # issue 与 PR 模板（无工作流）

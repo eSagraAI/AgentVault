@@ -43,9 +43,20 @@ if ($makensis) {
     Write-Warning "makensis.exe not found (set MAKENSIS or extract NSIS into .tools). Skipping installer."
 }
 
+function Get-Sha256([string]$Path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $bytes = $sha.ComputeHash($stream)
+        return (-join ($bytes | ForEach-Object { $_.ToString("x2") }))
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+}
 $artifacts = Get-ChildItem (Join-Path $root "dist") -File | Where-Object { $_.Name -like "AgentVault-*" }
 $lines = foreach ($file in $artifacts) {
-    $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    $hash = Get-Sha256 $file.FullName
     "$hash  $($file.Name)"
 }
 $lines | Set-Content (Join-Path $root "dist\SHA256SUMS.txt") -Encoding ascii

@@ -1913,6 +1913,7 @@ impl Render for AppView {
             Screen::Unlocked => self.render_shell(cx),
         };
 
+        #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
         let mut stage = div().relative().size_full().flex().flex_col();
         #[cfg(target_os = "windows")]
         {

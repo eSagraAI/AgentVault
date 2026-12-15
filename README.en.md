@@ -54,7 +54,7 @@ Roadmap after `0.1.0`: 1PUX import, CSV mapping wizard in the UI, trash with TTL
 
 - **Windows (per-user installer, no admin)**: `AgentVault-Setup-0.1.0.exe`. Installs `agentvault.exe`, `agentvault-mcp.exe` and `av.exe` into `%LOCALAPPDATA%\Programs\AgentVault`, with shortcuts and an uninstaller. Built with NSIS.
 - **Windows portable**: `AgentVault-0.1.0-windows-x64.zip` to run the `.exe` files directly without installing.
-- **Linux**: build from source with GPUI's native dependencies (`cargo xtask release`); app, IPC, MCP and CLI code is portable. If a Linux binary is published in the release, it will be listed in the release notes.
+- **Linux x64**: `AgentVault-0.1.0-linux-x64.tar.gz` with `agentvault`, `agentvault-mcp` and `av` (built on Debian bookworm, glibc). For the GUI install GPUI's native dependencies (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); you can also build from source with `cargo xtask release`.
 - **Integrity**: every published artifact is accompanied by `SHA256SUMS.txt`.
 - The project does not use code signing or external audits: SmartScreen may warn when opening the `.exe`; the code is open and verifiable.
 
@@ -193,7 +193,7 @@ AgentVault/
 ├── docs/
 │   ├── SECURITY.md
 │   └── MCP.md
-├── packaging/windows/         # per-user NSIS installer (no admin)
+├── packaging/                 # per-user NSIS installer and winget manifests
 ├── scripts/                   # local entrypoints (sh + PowerShell)
 ├── .githooks/                 # optional local pre-commit and pre-push hooks
 └── .github/                   # issue and PR templates (no workflows)

@@ -18,7 +18,7 @@ Todos los cambios notables de AgentVault se documentan aquí. Formato basado en 
 - **README multilingüe**: `README.md` (ES), `README.en.md` (EN) y `README.zh-CN.md` (ZH).
 - **CLI `av` (`av-cli`)**: `status`, `lock`, `generate`, `doctor`, `mcp-config`, `import`, `export` y `change-password`; contraseña sin eco o por stdin, nunca argv.
 - **Identidad visual**: mark, wordmark, banner, fondo aurora, iconografía SVG, ICO y tipografía Geist + Geist Mono embebida (SIL OFL 1.1); titlebar integrada en Windows.
-- **Empaquetado**: instalador NSIS por usuario sin admin (`AgentVault-Setup-0.1.0.exe`), portable ZIP de Windows (`agentvault.exe`, `agentvault-mcp.exe`, `av.exe`) y `SHA256SUMS.txt`; manifiesto winget preparado.
+- **Empaquetado**: instalador NSIS por usuario sin admin (`AgentVault-Setup-0.1.0.exe`), portable ZIP de Windows (`agentvault.exe`, `agentvault-mcp.exe`, `av.exe`), tarball Linux x64 (`AgentVault-0.1.0-linux-x64.tar.gz`) y `SHA256SUMS.txt`; manifiestos winget preparados.
 - **CI 100 % local**: `cargo xtask ci` (fmt + clippy + tests), scripts `scripts/ci.{sh,ps1}`, hooks opcionales `.githooks/` y perfiles `dev`/`release`. Sin GitHub Actions.
 - **Documentación**: `CONTRIBUTING.md`, `docs/SECURITY.md`, `docs/MCP.md`, `THIRD_PARTY_NOTICES.md`, `PLAN.md`, plantillas de issue/PR y documentación interna en rama separada.
 
