@@ -2,6 +2,12 @@
 
 Todos los cambios notables de AgentVault se documentan aquí. Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado semántico. Proyecto open source bajo licencia MIT.
 
+## [Unreleased]
+
+### Added
+
+- **Vídeo de lanzamiento**: proyecto Remotion en `marketing-video/` que recrea la interfaz de AgentVault con React/SVG/CSS (sin grabaciones de pantalla) y genera `assets/video/agentvault-launch.mp4` (40 s, 1920×1080, 30 fps, H.264 + AAC, inglés, sin voz en off) con póster `assets/video/agentvault-launch-poster.jpg`, banda sonora electrónica cinematográfica original sincronizada con un drop en la aprobación y embebido en `README.md`, `README.en.md` y `README.zh-CN.md`.
+
 ## [0.1.1] - 2026-12-15
 
 ### Added
