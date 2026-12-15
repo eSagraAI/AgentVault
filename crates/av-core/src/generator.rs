@@ -2,6 +2,7 @@ use rand::{RngCore, rngs::OsRng};
 use serde::{Deserialize, Serialize};
 
 use crate::error::VaultError;
+use crate::wordlist;
 
 /// Minimum generated password length.
 pub const MIN_PASSWORD_LENGTH: usize = 8;
@@ -183,6 +184,121 @@ fn shuffle(chars: &mut [char], rng: &mut impl RngCore) -> Result<(), VaultError>
     Ok(())
 }
 
+/// Minimum words in a generated passphrase.
+pub const MIN_PASSPHRASE_WORDS: usize = 3;
+/// Maximum words in a generated passphrase.
+pub const MAX_PASSPHRASE_WORDS: usize = 12;
+
+/// Options controlling passphrase generation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PassphraseOptions {
+    /// Number of words to generate (3-12).
+    pub word_count: usize,
+    /// Separator between words (0-8 characters).
+    pub separator: String,
+    /// Capitalize the first letter of each word.
+    pub capitalize: bool,
+    /// Append a random two-digit number.
+    pub include_number: bool,
+}
+
+impl Default for PassphraseOptions {
+    fn default() -> Self {
+        Self {
+            word_count: 6,
+            separator: "-".to_string(),
+            capitalize: false,
+            include_number: false,
+        }
+    }
+}
+
+impl PassphraseOptions {
+    /// Validates passphrase options.
+    pub fn validate(&self) -> Result<(), VaultError> {
+        if !(MIN_PASSPHRASE_WORDS..=MAX_PASSPHRASE_WORDS).contains(&self.word_count) {
+            return Err(VaultError::InvalidInput(format!(
+                "passphrase word count must be between {MIN_PASSPHRASE_WORDS} and {MAX_PASSPHRASE_WORDS}"
+            )));
+        }
+        if self.separator.chars().count() > 8 {
+            return Err(VaultError::InvalidInput(
+                "passphrase separator cannot exceed 8 characters".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Estimated entropy in bits for unique words from the embedded wordlist.
+    pub fn entropy_bits(&self) -> f64 {
+        let word_bits = self.word_count as f64 * 11.0;
+        let number_bits = if self.include_number {
+            100f64.log2()
+        } else {
+            0.0
+        };
+        word_bits + number_bits
+    }
+}
+
+/// A generated passphrase and its estimated entropy.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct GeneratedPassphrase {
+    /// Generated passphrase. Keep out of logs.
+    pub passphrase: String,
+    /// Number of words included.
+    pub word_count: usize,
+    /// Estimated entropy in bits.
+    pub entropy_bits: f64,
+}
+
+/// Generates a cryptographically secure passphrase from the embedded wordlist.
+pub fn generate_passphrase(options: &PassphraseOptions) -> Result<GeneratedPassphrase, VaultError> {
+    options.validate()?;
+    let list = wordlist::wordlist();
+    let mut rng = OsRng;
+    let mut chosen: Vec<&'static str> = Vec::with_capacity(options.word_count);
+    while chosen.len() < options.word_count {
+        let index = random_index(&mut rng, list.len() as u32)? as usize;
+        let word = list[index];
+        if !chosen.contains(&word) {
+            chosen.push(word);
+        }
+    }
+
+    let mut words: Vec<String> = chosen
+        .into_iter()
+        .map(|word| {
+            if options.capitalize {
+                let mut chars = word.chars();
+                match chars.next() {
+                    Some(first) => {
+                        let mut capitalized = first.to_ascii_uppercase().to_string();
+                        capitalized.push_str(chars.as_str());
+                        capitalized
+                    }
+                    None => String::new(),
+                }
+            } else {
+                word.to_string()
+            }
+        })
+        .collect();
+
+    if options.include_number {
+        let number = random_index(&mut rng, 100)?;
+        words.push(format!("{number:02}"));
+    }
+
+    let passphrase = words.join(&options.separator);
+    let entropy_bits = options.entropy_bits();
+    Ok(GeneratedPassphrase {
+        passphrase,
+        word_count: options.word_count,
+        entropy_bits,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -299,6 +415,52 @@ mod tests {
                 .password
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric())
+        );
+    }
+
+    #[test]
+    fn generates_unique_passphrases_with_configured_shape() {
+        let options = PassphraseOptions {
+            word_count: 6,
+            separator: " ".to_string(),
+            capitalize: true,
+            include_number: true,
+        };
+        let generated = generate_passphrase(&options).expect("passphrase");
+        let parts: Vec<&str> = generated.passphrase.split(' ').collect();
+        assert_eq!(parts.len(), 7);
+        assert_eq!(generated.word_count, 6);
+        assert!(
+            parts[..6]
+                .iter()
+                .all(|word| word.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        );
+        assert!(parts[6].chars().all(|c| c.is_ascii_digit()));
+        let unique: HashSet<&str> = parts[..6].iter().copied().collect();
+        assert_eq!(unique.len(), 6);
+        assert!(generated.entropy_bits > 66.0);
+        for word in &parts[..6] {
+            let lower = word.to_ascii_lowercase();
+            assert!(wordlist::wordlist().contains(&lower.as_str()));
+        }
+    }
+
+    #[test]
+    fn validates_passphrase_options() {
+        assert!(
+            generate_passphrase(&PassphraseOptions {
+                word_count: 2,
+                ..PassphraseOptions::default()
+            })
+            .is_err()
+        );
+        assert!(
+            generate_passphrase(&PassphraseOptions {
+                word_count: 6,
+                separator: "---------".to_string(),
+                ..PassphraseOptions::default()
+            })
+            .is_err()
         );
     }
 }

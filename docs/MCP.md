@@ -4,26 +4,35 @@
 
 `agentvault-mcp` es el servidor **Model Context Protocol** local de AgentVault. Habla stdio (sin red, sin puertos): el cliente de agentes lanza el proceso y se comunican por JSON-RPC 2.0 en stdin/stdout. Está construido sobre `rmcp 3.14` y soporta tanto el protocolo actual (`2026-07-28`, descubrimiento por petición) como clientes legacy con handshake `initialize` (`2025-11-25` y anteriores).
 
-Principio de seguridad: **el servidor MCP no posee la contraseña maestra ni abre el `.avault`**. La única sesión desbloqueada vive en la app de escritorio. En la Fase 3, `agentvault-mcp` actuará como puente hacia la app por IPC local (`av-ipc`) y todo acceso sensible requerirá aprobación humana.
+Principios de seguridad:
+
+1. **El MCP no posee la contraseña maestra ni abre el `.avault`**. La única sesión desbloqueada vive en la app de escritorio.
+2. **Los agentes nunca reciben secretos almacenados**: ni contraseñas, ni API keys, ni códigos TOTP, ni notas, ni datos de tarjeta, ni claves SSH. `get_item` devuelve siempre los campos secretos redactados.
+3. **Usar un secreto es una acción de la app, no una lectura del agente**: `use_secret` pide a AgentVault Desktop que copie (o en el futuro inserte) un campo concreto tras aprobación humana explícita. La respuesta al agente solo contiene una confirmación.
+4. **Todo se audita localmente** sin incluir valores secretos.
 
 ## 2. Estado actual (`0.1.0`)
 
-Herramientas **activas y verificadas**:
+Herramientas activas y verificadas:
 
 | Tool | Tipo | Descripción | Entrada | Salida |
 | --- | --- | --- | --- | --- |
-| `vault_status` | lectura local | Comprueba si existe un archivo de bóveda en la ruta resuelta y si hay sesión desbloqueada disponible. No revela secretos ni metadatos de elementos. | `{}` | `vault_exists`, `vault_path`, `unlocked` (hoy `false`), `bridge_available` (hoy `false`), `item_count` (`null`), `message` |
-| `generate_password` | offline | Genera una contraseña aleatoria con el CSPRNG del SO. No lee ni modifica la bóveda. | Opcionales: `length` (8–256, def. 24), `uppercase`, `lowercase`, `digits`, `symbols`, `exclude_ambiguous`, `require_each` (todos def. `true`) | `password`, `length`, `entropy_bits`, `character_classes` |
+| `vault_status` | local | Estado del archivo y de la sesión de escritorio. | `{}` | `vault_exists`, `vault_path`, `unlocked`, `bridge_available`, `item_count`, `message` |
+| `generate_password` | offline | Contraseña aleatoria con CSPRNG del SO. | Opciones (`length`, clases, ambiguos, `require_each`) | `password`, `length`, `entropy_bits`, `character_classes` |
+| `generate_passphrase` | offline | Frase de paso con wordlist BIP-39 embebida. | `word_count`, `separator`, `capitalize`, `include_number` | `passphrase`, `word_count`, `entropy_bits` |
+| `search_items` | puente | Busca por metadatos no secretos. | `query?`, `limit?` | `items[]` (`ItemSummary`), `count` |
+| `list_items` | puente | Lista metadatos (máx. 50). | `limit?` | `items[]`, `count` |
+| `get_item` | puente | Devuelve un elemento **siempre redactado**. | `id` | Metadatos + campos con `secret: true` y `value: null`; `notes: null` |
+| `use_secret` | puente + aprobación | Pide copiar un campo al portapapeles del usuario. El agente **no recibe el valor**. | `id`, `field`, `reason?` | `id`, `field`, `action`, `clipboard_clear_seconds`, `message` |
+| `vault_health` | puente | Agregados de salud local. | `{}` | `total_logins`, `weak`, `reused`, `old`, `missing_totp`, `score` |
 
-- `AGENTVAULT_PATH` permite apuntar a una bóveda concreta para `vault_status`.
-- `vault_status` es honesto sobre el estado: hasta que exista el puente, informa `bridge_available=false`.
-- No se anuncian herramientas no implementadas; los clientes no verán stubs.
+Campos admitidos por `use_secret`: `password`, `totp`, `key`, `body`, `number`, `cvv`, `private_key`, `passphrase`, `notes`. El seed TOTP (`totp_secret`) nunca es usable por agentes; solo se puede pedir el código actual con `field: "totp"`.
+
+No se anuncian herramientas no implementadas. No existe ninguna herramienta que devuelva el valor de un secreto.
 
 ## 3. Configuración en un cliente MCP
 
-Compila el binario con `cargo xtask build` (o `cargo xtask release`) y localiza `target/{debug,release}/agentvault-mcp.exe` (Windows) o `agentvault-mcp` (macOS/Linux).
-
-Ejemplo de configuración genérica (Claude Desktop, Cursor, Codex, etc.):
+Compila los binarios con `cargo xtask build` (o `cargo xtask release`) y localiza `target/{debug,release}/agentvault-mcp.exe` (Windows) o `agentvault-mcp` (macOS/Linux).
 
 ```json
 {
@@ -32,14 +41,18 @@ Ejemplo de configuración genérica (Claude Desktop, Cursor, Codex, etc.):
       "command": "C:/ruta/al/repo/AgentVault/target/debug/agentvault-mcp.exe",
       "args": ["--stdio"],
       "env": {
-        "AGENTVAULT_PATH": "C:/Users/tu_usuario/AppData/Roaming/AgentVault/vault.avault"
+        "AGENTVAULT_PATH": "C:/Users/tu_usuario/AppData/Roaming/AgentVault/vault.avault",
+        "AGENTVAULT_AGENT_NAME": "Mi agente"
       }
     }
   }
 }
 ```
 
-Rutas por defecto de la bóveda (`av-core::paths`):
+- `AGENTVAULT_PATH` apunta a la bóveda para `vault_status` cuando la app no está conectada.
+- `AGENTVAULT_AGENT_NAME` aparece en el modal de aprobación y en el historial local (máx. 80 caracteres).
+
+Rutas por defecto (`av-core::paths`):
 
 - Windows: `%APPDATA%\AgentVault\vault.avault`
 - macOS: `~/Library/Application Support/AgentVault/vault.avault`
@@ -58,52 +71,43 @@ printf '%s\n' \
 
 Solo se escribe JSON-RPC en `stdout`; los diagnósticos van a `stderr`.
 
-## 4. Modelo de permisos (Fase 3)
+## 4. Modelo de permisos y flujo de aprobación
 
 Scopes en `av-ipc`:
 
 | Scope | Qué permite | Por defecto |
 | --- | --- | --- |
 | `vault_status` | Ver si la bóveda está disponible/desbloqueada. | Permitido |
-| `vault_search` | Buscar por metadatos no secretos (título, usuario, URL, tags, proveedor). | Permitido |
-| `vault_reveal` | Revelar contraseñas, claves, notas secretas, número de tarjeta, etc. | **Requiere aprobación** |
-| `totp_read` | Leer códigos TOTP vigentes. | **Requiere aprobación** |
-| `vault_write` | Crear/editar/eliminar elementos. | **Requiere aprobación** |
-| `clipboard_write` | Copiar secretos al portapapeles. | **Requiere aprobación** |
+| `vault_search` | Buscar/listar metadatos no secretos y salud agregada. | Permitido |
+| `secret_use` | Pedir que la app copie/inserte un secreto sin devolverlo al agente. | **Requiere aprobación** |
+| `vault_write` | Crear/editar/eliminar elementos. | **Requiere aprobación** (reservado) |
 
-Flujo de aprobación (a implementar en Fase 3):
+Flujo de `use_secret`:
 
-1. El agente llama a una herramienta sensible (p. ej. `reveal_secret`).
-2. `av-mcp` envía `AppRequest` a la app por IPC local; si no hay grant activo, la app muestra un modal con: cliente/agente, herramienta, elemento y campo, y TTL propuesto (60 s por defecto).
-3. El usuario aprueba o deniega. Al aprobar se crea un grant temporal ligado a scope + elemento; la respuesta viaja solo a ese cliente.
-4. La operación se registra en la auditoría local (timestamp, cliente, tool, item id, resultado; nunca valores secretos).
-5. Al caducar el TTL, revocarse o bloquearse la bóveda, el grant deja de ser válido y las peticiones fallan cerrado.
+1. El agente llama a `use_secret { id, field, reason? }`.
+2. `av-mcp` conecta al endpoint local, envía `Hello` y `UseSecret`.
+3. La app comprueba que la bóveda está desbloqueada, que el campo existe y que es utilizable por agentes.
+4. Sin grant activo para `(cliente, elemento, secret_use)`, la app encola una solicitud y muestra un modal con: agente, elemento, campo, motivo y TTL (60 s por defecto).
+5. Si el usuario **deniega** o caduca, la respuesta es un error y el agente no obtiene nada.
+6. Si el usuario **permite**, la app copia el valor al portapapeles del sistema, programa su borrado a los 20 s y responde `SecretUsed { id, field, action: "clipboard", clipboard_clear_seconds: 20 }`. El valor nunca se serializa en la respuesta IPC.
+7. Se crea un grant temporal de 60 s para ese cliente + elemento + scope. Al bloquear la bóveda, caducar o revocar permisos en **Actividad de agentes**, el grant deja de ser válido.
+8. Cada paso queda en el historial local (`pending`, `allowed`, `denied`, `expired`, `locked`, `error`) sin valores secretos.
 
 Reglas adicionales:
 
-- `get_item` devuelve metadatos y campos redactados por defecto; el secreto solo aparece con grant activo.
-- Sin aprobación, la respuesta de error no distingue si el elemento existe.
+- `get_item` nunca acepta un flag de revelado: no existe ruta IPC que devuelva secretos en `ItemDetail`.
+- La app copia el secreto con limpieza automática: si el portapapeles todavía contiene ese valor a los 20 s, se vacía.
 - No hay endpoint de red (ni TCP ni HTTP); solo pipe/socket local del usuario.
 - La master password nunca se pide, envía ni almacena en el servidor MCP.
+- La UI de escritorio sí permite al usuario ver sus propios secretos; esa ruta no pasa por IPC.
 
-## 5. Hoja de ruta de herramientas
+## 5. Transporte y detalles de implementación
 
-| Tool | Estado | Scope | Notas |
-| --- | --- | --- | --- |
-| `vault_status` | ✅ Live | `vault_status` | `unlocked`/`bridge_available` reflejan la sesión real cuando exista el puente. |
-| `generate_password` | ✅ Live | — (offline) | No toca la bóveda. |
-| `search_items` | ⏳ Fase 3 | `vault_search` | Devuelve `ItemSummary` (sin secretos), con límite de resultados. |
-| `get_item` | ⏳ Fase 3 | `vault_search` + `vault_reveal` para secretos | Redactado por defecto; metadatos del item. |
-| `reveal_secret` | ⏳ Fase 3 | `vault_reveal` | Aprobación explícita + TTL; un campo por llamada. |
-| `totp_code` | ⏳ Fase 3 | `totp_read` | Código actual y segundos restantes; aprobación. |
-| `vault_health` | ⏳ Fase 3 | `vault_search` | Resumen agregado de salud (débiles, reutilizadas, antiguas), sin secretos. |
-| `list_items` | ⏳ Fase 3 | `vault_search` | Alternativa paginada a `search_items`. |
-
-## 6. Detalles de implementación
-
-- Crate `av-mcp`: `AgentVaultServer` con `ToolRouter<Self>` y macros `#[tool_router]` / `#[tool_handler]` de `rmcp`.
-- Features de `rmcp`: `default-features = false`, `features = ["base64", "macros", "server", "transport-io"]` (sin `chrono`, evitando RUSTSEC-2026-0543 y sin transporte HTTP).
-- Identidad: `agentvault-mcp`, título "AgentVault MCP", versión `CARGO_PKG_VERSION`.
-- `main.rs` acepta `--stdio` (por defecto), `--version`, `--help`; argumentos desconocidos fallan con código 1 y mensaje por stderr.
-- Tools actuales devuelven `Json<Output>` tipado (con output schema) o `ErrorData::invalid_params` para opciones inválidas (p. ej. longitud 3).
-- Tests: unitarios en `src/lib.rs` y test de integración real por stdio en `tests/stdio.rs` (`cargo test -p av-mcp`).
+- **Endpoint**: `\\.\pipe\agentvault-ipc-v1` en Windows; `agentvault-ipc-v1.sock` en el runtime/temp del usuario en Unix (`av-ipc::endpoint_name`).
+- **Framing**: JSON por línea, máximo 1 MiB (`IPC_MAX_FRAME_BYTES`); `encode_message` rechaza saltos de línea embebidos.
+- **Handshake**: primera trama `Hello { protocol_version, client_name, client_pid }`; versión incompatible → `protocol_mismatch` y cierre.
+- **Transporte**: `interprocess` 2.4 (`LocalSocketListener`/`Stream`, namespaced pipe en Windows, Unix domain socket en el resto). El listener de la app es no bloqueante y atiende conexiones en hilos dedicados; la app procesa eventos en su hilo de UI mediante canal.
+- **Crate `av-ipc`**: contrato (`AppRequest`, `AppResponse`, DTOs, scopes) + transporte síncrono cliente/servidor + helpers de redacción (`item_detail`) y resolución de secretos (`usable_secret_value`).
+- **Crate `av-mcp`**: `AgentVaultServer` con `ToolRouter<Self>` y macros `#[tool_router]` / `#[tool_handler]` de `rmcp`. Las llamadas al puente se ejecutan en `spawn_blocking` para no bloquear el runtime async.
+- **Identidad MCP**: `agentvault-mcp`, título "AgentVault MCP", versión `CARGO_PKG_VERSION`.
+- **Tests**: unitarios de contrato/redacción/transporte en `av-ipc`, unitarios y e2e stdio en `av-mcp` (`tests/stdio.rs`), y verificación manual del flujo de aprobación con la app real.

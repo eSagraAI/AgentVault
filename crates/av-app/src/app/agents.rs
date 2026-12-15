@@ -1,0 +1,1012 @@
+//! Agent access bridge: IPC request handling, approvals, temporary grants,
+//! local audit log and the Agents activity screen.
+
+use std::{
+    fs::OpenOptions,
+    io::Write,
+    path::Path,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+
+use av_core::ItemData;
+use av_ipc::{
+    AgentAuditEntry, AgentScope, AppError, AppRequest, AppResponse, VaultStatusPayload,
+    item_detail, secret_fields, transport::IncomingRequest, usable_secret_value,
+};
+use chrono::Utc;
+use gpui::{AnyElement, Context, div, prelude::*, px, rgb};
+use uuid::Uuid;
+
+use super::{AppView, Filter, components};
+use crate::theme;
+
+/// Default lifetime of an approved grant in seconds.
+pub(crate) const APPROVAL_TTL_SECS: u64 = 60;
+/// Auto-lock timeout for an unlocked vault with no activity.
+pub(crate) const AUTO_LOCK_SECS: u64 = 300;
+
+pub(crate) enum PendingAction {
+    CopySecret { id: Uuid, field: String },
+}
+
+pub(crate) struct PendingApproval {
+    pub(crate) client_name: String,
+    pub(crate) tool: &'static str,
+    pub(crate) tool_label: &'static str,
+    pub(crate) item_id: Uuid,
+    pub(crate) item_title: String,
+    pub(crate) field_label: String,
+    pub(crate) reason: Option<String>,
+    pub(crate) scope: AgentScope,
+    pub(crate) action: PendingAction,
+    pub(crate) respond: mpsc::SyncSender<AppResponse>,
+    pub(crate) created_at: Instant,
+    pub(crate) ttl_secs: u64,
+}
+
+pub(crate) struct AgentGrant {
+    pub(crate) client: String,
+    pub(crate) item_id: Uuid,
+    pub(crate) scope: AgentScope,
+    pub(crate) expires_at: Instant,
+}
+
+fn audit_path(vault_path: &Path) -> std::path::PathBuf {
+    vault_path.with_extension("audit.jsonl")
+}
+
+pub(crate) fn load_audit_log(vault_path: &Path) -> Vec<AgentAuditEntry> {
+    let Ok(text) = std::fs::read_to_string(audit_path(vault_path)) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<AgentAuditEntry> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<AgentAuditEntry>(line).ok())
+        .collect();
+    entries.reverse();
+    entries.truncate(200);
+    entries
+}
+
+fn push_audit_file(vault_path: &Path, entry: &AgentAuditEntry) {
+    let path = audit_path(vault_path);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path)
+        && let Ok(line) = serde_json::to_string(entry)
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
+fn parse_item_id(id: &str) -> Result<Uuid, AppError> {
+    Uuid::parse_str(id).map_err(|_| AppError {
+        code: "invalid_id".to_string(),
+        message: "El identificador del elemento no es válido.".to_string(),
+    })
+}
+
+fn locked_error() -> AppResponse {
+    AppResponse::Error(AppError {
+        code: "locked".to_string(),
+        message: "La bóveda está bloqueada. Desbloquéala en AgentVault Desktop.".to_string(),
+    })
+}
+
+fn error_response(code: &str, message: impl Into<String>) -> AppResponse {
+    AppResponse::Error(AppError {
+        code: code.to_string(),
+        message: message.into(),
+    })
+}
+
+fn tool_for_request(request: &AppRequest) -> &'static str {
+    match request {
+        AppRequest::Hello { .. } => "hello",
+        AppRequest::Status => av_ipc::tools::VAULT_STATUS,
+        AppRequest::SearchItems { .. } => av_ipc::tools::SEARCH_ITEMS,
+        AppRequest::GetItem { .. } => av_ipc::tools::GET_ITEM,
+        AppRequest::UseSecret { .. } => av_ipc::tools::USE_SECRET,
+        AppRequest::VaultHealth => av_ipc::tools::VAULT_HEALTH,
+        AppRequest::Lock => "lock",
+        AppRequest::GeneratePassword(_) => av_ipc::tools::GENERATE_PASSWORD,
+    }
+}
+
+fn field_label(field: &str) -> String {
+    match field {
+        secret_fields::PASSWORD => "Contraseña".to_string(),
+        secret_fields::TOTP => "Código TOTP".to_string(),
+        secret_fields::TOTP_SECRET => "Secreto TOTP".to_string(),
+        secret_fields::KEY => "Clave API".to_string(),
+        secret_fields::BODY => "Contenido de nota".to_string(),
+        secret_fields::CARD_NUMBER => "Número de tarjeta".to_string(),
+        secret_fields::CVV => "CVV".to_string(),
+        secret_fields::PRIVATE_KEY => "Clave privada SSH".to_string(),
+        secret_fields::PASSPHRASE => "Frase de paso SSH".to_string(),
+        secret_fields::NOTES => "Notas".to_string(),
+        other => other.to_string(),
+    }
+}
+
+impl AppView {
+    pub(crate) fn record_audit(
+        &mut self,
+        client: String,
+        tool: &'static str,
+        item_id: Option<Uuid>,
+        outcome: &str,
+    ) {
+        let entry = AgentAuditEntry {
+            timestamp: Utc::now(),
+            client,
+            tool: tool.to_string(),
+            item_id,
+            outcome: outcome.to_string(),
+        };
+        push_audit_file(&self.vault_path, &entry);
+        self.audit_log.insert(0, entry);
+        self.audit_log.truncate(200);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn reply_ipc(
+        &mut self,
+        respond: mpsc::SyncSender<AppResponse>,
+        client: &str,
+        tool: &'static str,
+        item_id: Option<Uuid>,
+        response: AppResponse,
+        outcome: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.record_audit(client.to_string(), tool, item_id, outcome);
+        let _ = respond.try_send(response);
+        cx.notify();
+    }
+
+    fn has_grant(&mut self, client: &str, item_id: Uuid, scope: AgentScope) -> bool {
+        let now = Instant::now();
+        self.grants.retain(|grant| grant.expires_at > now);
+        self.grants
+            .iter()
+            .any(|grant| grant.client == client && grant.item_id == item_id && grant.scope == scope)
+    }
+
+    fn add_grant(&mut self, client: String, item_id: Uuid, scope: AgentScope, ttl_secs: u64) {
+        let now = Instant::now();
+        self.grants.retain(|grant| grant.expires_at > now);
+        self.grants.retain(|grant| {
+            !(grant.client == client && grant.item_id == item_id && grant.scope == scope)
+        });
+        self.grants.push(AgentGrant {
+            client,
+            item_id,
+            scope,
+            expires_at: now + Duration::from_secs(ttl_secs),
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn queue_approval(
+        &mut self,
+        client_name: String,
+        tool: &'static str,
+        tool_label: &'static str,
+        item_id: Uuid,
+        item_title: String,
+        field_label: String,
+        reason: Option<String>,
+        scope: AgentScope,
+        action: PendingAction,
+        respond: mpsc::SyncSender<AppResponse>,
+        cx: &mut Context<Self>,
+    ) {
+        self.record_audit(client_name.clone(), tool, Some(item_id), "pending");
+        self.pending_approvals.push_back(PendingApproval {
+            client_name,
+            tool,
+            tool_label,
+            item_id,
+            item_title,
+            field_label,
+            reason: reason
+                .map(|reason| reason.trim().chars().take(220).collect::<String>())
+                .filter(|reason| !reason.is_empty()),
+            scope,
+            action,
+            respond,
+            created_at: Instant::now(),
+            ttl_secs: APPROVAL_TTL_SECS,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn handle_ipc_request(&mut self, event: IncomingRequest, cx: &mut Context<Self>) {
+        let IncomingRequest {
+            client_name,
+            request,
+            respond,
+            ..
+        } = event;
+        let tool = tool_for_request(&request);
+
+        if !self.agent_access_enabled
+            && !matches!(
+                request,
+                AppRequest::Status
+                    | AppRequest::Lock
+                    | AppRequest::GeneratePassword(_)
+                    | AppRequest::Hello { .. }
+            )
+        {
+            let response = error_response(
+                "agent_access_disabled",
+                "El acceso de agentes está desactivado en AgentVault Desktop.",
+            );
+            self.reply_ipc(respond, &client_name, tool, None, response, "denied", cx);
+            return;
+        }
+
+        match request {
+            AppRequest::Hello {
+                protocol_version, ..
+            } => {
+                let response = if protocol_version == av_ipc::IPC_PROTOCOL_VERSION {
+                    AppResponse::Hello { protocol_version }
+                } else {
+                    error_response("protocol_mismatch", "Versión de protocolo no soportada.")
+                };
+                self.reply_ipc(respond, &client_name, tool, None, response, "allowed", cx);
+            }
+            AppRequest::Status => {
+                let response = AppResponse::Status(VaultStatusPayload {
+                    vault_exists: self.vault_path.is_file(),
+                    vault_path: self.vault_path.to_string_lossy().into_owned(),
+                    unlocked: self.session.is_some(),
+                    vault_name: self
+                        .session
+                        .as_ref()
+                        .map(|session| session.name().to_string()),
+                    item_count: self.session.as_ref().map(|session| session.len()),
+                });
+                self.reply_ipc(respond, &client_name, tool, None, response, "allowed", cx);
+            }
+            AppRequest::SearchItems { query, limit } => {
+                let Some(session) = self.session.as_ref() else {
+                    let response = locked_error();
+                    self.reply_ipc(respond, &client_name, tool, None, response, "locked", cx);
+                    return;
+                };
+                let limit = limit.unwrap_or(20).clamp(1, 50);
+                let mut items = session.search(&query);
+                items.truncate(limit);
+                let response = AppResponse::Items(items);
+                self.reply_ipc(respond, &client_name, tool, None, response, "allowed", cx);
+            }
+            AppRequest::VaultHealth => {
+                let Some(session) = self.session.as_ref() else {
+                    let response = locked_error();
+                    self.reply_ipc(respond, &client_name, tool, None, response, "locked", cx);
+                    return;
+                };
+                let response = AppResponse::Health(session.health_report());
+                self.reply_ipc(respond, &client_name, tool, None, response, "allowed", cx);
+            }
+            AppRequest::Lock => {
+                let response = AppResponse::Status(VaultStatusPayload {
+                    vault_exists: self.vault_path.is_file(),
+                    vault_path: self.vault_path.to_string_lossy().into_owned(),
+                    unlocked: false,
+                    vault_name: None,
+                    item_count: None,
+                });
+                self.reply_ipc(respond, &client_name, tool, None, response, "allowed", cx);
+                self.lock_vault(cx);
+            }
+            AppRequest::GeneratePassword(options) => {
+                let response = match av_core::generate_password(&options) {
+                    Ok(generated) => {
+                        let value = generated.password;
+                        AppResponse::GeneratedPassword {
+                            password: value,
+                            entropy_bits: generated.entropy_bits,
+                        }
+                    }
+                    Err(err) => error_response("invalid_options", err.to_string()),
+                };
+                let outcome = if matches!(response, AppResponse::GeneratedPassword { .. }) {
+                    "allowed"
+                } else {
+                    "error"
+                };
+                self.reply_ipc(respond, &client_name, tool, None, response, outcome, cx);
+            }
+            AppRequest::GetItem { id } => {
+                let Some(session) = self.session.as_ref() else {
+                    let response = locked_error();
+                    self.reply_ipc(respond, &client_name, tool, None, response, "locked", cx);
+                    return;
+                };
+                let id = match parse_item_id(&id) {
+                    Ok(id) => id,
+                    Err(err) => {
+                        let response = AppResponse::Error(err);
+                        self.reply_ipc(respond, &client_name, tool, None, response, "error", cx);
+                        return;
+                    }
+                };
+                let Some(item) = session.item(id).cloned() else {
+                    let response = error_response("not_found", "Elemento no disponible.");
+                    self.reply_ipc(respond, &client_name, tool, Some(id), response, "error", cx);
+                    return;
+                };
+                let response = AppResponse::Item(item_detail(&item));
+                self.reply_ipc(
+                    respond,
+                    &client_name,
+                    tool,
+                    Some(id),
+                    response,
+                    "allowed",
+                    cx,
+                );
+            }
+            AppRequest::UseSecret { id, field, reason } => {
+                let Some(session) = self.session.as_ref() else {
+                    let response = locked_error();
+                    self.reply_ipc(respond, &client_name, tool, None, response, "locked", cx);
+                    return;
+                };
+                let id = match parse_item_id(&id) {
+                    Ok(id) => id,
+                    Err(err) => {
+                        let response = AppResponse::Error(err);
+                        self.reply_ipc(respond, &client_name, tool, None, response, "error", cx);
+                        return;
+                    }
+                };
+                let Some(item) = session.item(id).cloned() else {
+                    let response = error_response("not_found", "Elemento no disponible.");
+                    self.reply_ipc(respond, &client_name, tool, Some(id), response, "error", cx);
+                    return;
+                };
+                let Some(value) = usable_secret_value(&item, &field, av_core::now_unix_secs())
+                else {
+                    let response = error_response("field_unavailable", "Campo no disponible.");
+                    self.reply_ipc(respond, &client_name, tool, Some(id), response, "error", cx);
+                    return;
+                };
+                if self.has_grant(&client_name, id, AgentScope::SecretUse) {
+                    self.copy_value(value, true, cx);
+                    let response = AppResponse::SecretUsed {
+                        id,
+                        field: field.clone(),
+                        action: "clipboard".to_string(),
+                        clipboard_clear_seconds: 20,
+                    };
+                    self.reply_ipc(
+                        respond,
+                        &client_name,
+                        tool,
+                        Some(id),
+                        response,
+                        "allowed",
+                        cx,
+                    );
+                    return;
+                }
+                let item_title = item.title.clone();
+                let label = field_label(&field);
+                self.queue_approval(
+                    client_name,
+                    tool,
+                    "Copiar secreto al portapapeles",
+                    id,
+                    item_title,
+                    label,
+                    reason,
+                    AgentScope::SecretUse,
+                    PendingAction::CopySecret { id, field },
+                    respond,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub(crate) fn approve_front_approval(&mut self, cx: &mut Context<Self>) {
+        let Some(approval) = self.pending_approvals.pop_front() else {
+            return;
+        };
+        let mut copied_value: Option<String> = None;
+        let response = match &approval.action {
+            PendingAction::CopySecret { id, field } => {
+                let item = self
+                    .session
+                    .as_ref()
+                    .and_then(|session| session.item(*id).cloned());
+                match item
+                    .and_then(|item| usable_secret_value(&item, field, av_core::now_unix_secs()))
+                {
+                    Some(value) => {
+                        copied_value = Some(value);
+                        AppResponse::SecretUsed {
+                            id: *id,
+                            field: field.clone(),
+                            action: "clipboard".to_string(),
+                            clipboard_clear_seconds: 20,
+                        }
+                    }
+                    None => error_response("field_unavailable", "Campo no disponible."),
+                }
+            }
+        };
+        if let Some(value) = copied_value {
+            self.copy_value(value, true, cx);
+        }
+
+        let allowed = !matches!(response, AppResponse::Error(_));
+        if allowed {
+            self.add_grant(
+                approval.client_name.clone(),
+                approval.item_id,
+                approval.scope,
+                approval.ttl_secs,
+            );
+        }
+        self.record_audit(
+            approval.client_name,
+            approval.tool,
+            Some(approval.item_id),
+            if allowed { "allowed" } else { "error" },
+        );
+        let _ = approval.respond.try_send(response);
+        cx.notify();
+    }
+
+    pub(crate) fn deny_front_approval(&mut self, cx: &mut Context<Self>) {
+        let Some(approval) = self.pending_approvals.pop_front() else {
+            return;
+        };
+        self.record_audit(
+            approval.client_name,
+            approval.tool,
+            Some(approval.item_id),
+            "denied",
+        );
+        let _ = approval
+            .respond
+            .try_send(error_response("denied", "El usuario denegó la solicitud."));
+        cx.notify();
+    }
+
+    fn expire_front_approval(&mut self, cx: &mut Context<Self>) {
+        let Some(approval) = self.pending_approvals.pop_front() else {
+            return;
+        };
+        self.record_audit(
+            approval.client_name,
+            approval.tool,
+            Some(approval.item_id),
+            "expired",
+        );
+        let _ = approval.respond.try_send(error_response(
+            "expired",
+            "La solicitud de aprobación caducó.",
+        ));
+        cx.notify();
+    }
+
+    pub(crate) fn deny_all_pending_on_lock(&mut self, cx: &mut Context<Self>) {
+        while let Some(approval) = self.pending_approvals.pop_front() {
+            self.record_audit(
+                approval.client_name,
+                approval.tool,
+                Some(approval.item_id),
+                "locked",
+            );
+            let _ = approval.respond.try_send(error_response(
+                "locked",
+                "La bóveda se bloqueó antes de responder.",
+            ));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn handle_approval_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        if self.pending_approvals.is_empty() {
+            return false;
+        }
+        match key {
+            "escape" => self.deny_front_approval(cx),
+            "enter" => self.approve_front_approval(cx),
+            _ => {}
+        }
+        true
+    }
+
+    pub(crate) fn on_tick(&mut self, cx: &mut Context<Self>) {
+        self.clock_tick = self.clock_tick.wrapping_add(1);
+        let mut changed = false;
+        while self.pending_approvals.front().is_some_and(|approval| {
+            approval.created_at.elapsed() >= Duration::from_secs(approval.ttl_secs)
+        }) {
+            self.expire_front_approval(cx);
+            changed = true;
+        }
+        let before = self.grants.len();
+        let now = Instant::now();
+        self.grants.retain(|grant| grant.expires_at > now);
+        if self.grants.len() != before {
+            changed = true;
+        }
+        if self.screen == super::Screen::Unlocked
+            && self.last_activity.elapsed() >= Duration::from_secs(AUTO_LOCK_SECS)
+        {
+            self.lock_vault(cx);
+            return;
+        }
+        let has_totp = self.selected_item.is_some_and(|id| {
+            self.session
+                .as_ref()
+                .and_then(|session| session.item(id))
+                .is_some_and(|item| {
+                    matches!(&item.data, ItemData::Login(login) if login.totp_secret.is_some())
+                })
+        });
+        if changed
+            || has_totp
+            || !self.pending_approvals.is_empty()
+            || self.selected_filter == Filter::Agents
+        {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn toggle_agent_access(&mut self, cx: &mut Context<Self>) {
+        self.agent_access_enabled = !self.agent_access_enabled;
+        if !self.agent_access_enabled {
+            self.grants.clear();
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn revoke_all_grants(&mut self, cx: &mut Context<Self>) {
+        self.grants.clear();
+        cx.notify();
+    }
+
+    pub(crate) fn render_approval_modal(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(approval) = self.pending_approvals.front() else {
+            return div().into_any_element();
+        };
+        let remaining = approval
+            .ttl_secs
+            .saturating_sub(approval.created_at.elapsed().as_secs());
+
+        let card = div()
+            .id("agent-approval-modal")
+            .flex()
+            .flex_col()
+            .gap(px(18.0))
+            .w(px(490.0))
+            .p(px(28.0))
+            .rounded(px(24.0))
+            .bg(theme::card_gradient())
+            .border_1()
+            .border_color(theme::alpha(theme::VIOLET, 0.28))
+            .shadow(theme::shadow_modal())
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(13.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(46.0))
+                            .rounded(px(14.0))
+                            .bg(theme::alpha(theme::VIOLET, 0.14))
+                            .border_1()
+                            .border_color(theme::alpha(theme::VIOLET, 0.24))
+                            .child(components::icon(
+                                "icons/spark.svg",
+                                21.0,
+                                rgb(theme::VIOLET),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.0))
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .font_weight(theme::WEIGHT_SEMIBOLD)
+                                    .text_color(rgb(theme::VIOLET))
+                                    .child("SOLICITUD DE AGENTE"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(21.0))
+                                    .font_weight(theme::WEIGHT_SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT))
+                                    .child(approval.tool_label),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .p(px(16.0))
+                    .rounded(px(16.0))
+                    .bg(theme::alpha(0xFFFFFF, 0.035))
+                    .border_1()
+                    .border_color(theme::alpha(0xFFFFFF, 0.07))
+                    .child(approval_detail_row("Agente", approval.client_name.clone()))
+                    .child(approval_detail_row("Elemento", approval.item_title.clone()))
+                    .child(approval_detail_row("Campo", approval.field_label.clone()))
+                    .when(approval.reason.is_some(), |element| {
+                        element.child(approval_detail_row(
+                            "Motivo",
+                            approval.reason.clone().unwrap_or_default(),
+                        ))
+                    })
+                    .child(approval_detail_row(
+                        "Permiso",
+                        approval.scope.description().to_string(),
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .line_height(px(18.0))
+                    .text_color(rgb(theme::MUTED))
+                    .child(format!(
+                        "Si permites, AgentVault copiará el valor al portapapeles y lo borrará a los 20 s. El agente solo recibe una confirmación: nunca ve el secreto. El permiso caduca en {} s; caduca en {} s.",
+                        approval.ttl_secs, remaining
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(rgb(theme::FAINT))
+                            .child("Esc deniega · Enter permite"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(9.0))
+                            .child(components::ghost_button(
+                                "approval-deny",
+                                "Denegar",
+                                cx.listener(|this, _, _, cx| this.deny_front_approval(cx)),
+                            ))
+                            .child(
+                                div().w(px(168.0)).child(components::primary_button(
+                                    "approval-allow",
+                                    "Permitir",
+                                    Some("icons/check.svg"),
+                                    true,
+                                    false,
+                                    cx.listener(|this, _, _, cx| this.approve_front_approval(cx)),
+                                )),
+                            ),
+                    ),
+            )
+            .into_any_element();
+
+        div()
+            .id("approval-backdrop")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .px(px(16.0))
+            .bg(theme::alpha(0x040811, 0.78))
+            .child(card)
+            .into_any_element()
+    }
+
+    pub(crate) fn render_agents_view(&self, cx: &mut Context<Self>) -> AnyElement {
+        let active_grants = self
+            .grants
+            .iter()
+            .filter(|grant| grant.expires_at > Instant::now())
+            .count();
+        let enabled = self.agent_access_enabled;
+
+        let mut entries: Vec<AnyElement> = self
+            .audit_log
+            .iter()
+            .map(|entry| {
+                let outcome_color = match entry.outcome.as_str() {
+                    "allowed" => theme::MINT,
+                    "denied" => theme::DANGER,
+                    "pending" => theme::AMBER,
+                    "expired" => theme::IRIS,
+                    _ => theme::MUTED,
+                };
+                let outcome_label = match entry.outcome.as_str() {
+                    "allowed" => "Permitido",
+                    "denied" => "Denegado",
+                    "pending" => "Pendiente",
+                    "expired" => "Caducado",
+                    "locked" => "Bóveda bloqueada",
+                    _ => "Error",
+                };
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .px(px(14.0))
+                    .py(px(11.0))
+                    .rounded(px(12.0))
+                    .bg(theme::alpha(0xFFFFFF, 0.03))
+                    .border_1()
+                    .border_color(theme::alpha(0xFFFFFF, 0.06))
+                    .child(div().size(px(7.0)).rounded_full().bg(rgb(outcome_color)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .font_weight(theme::WEIGHT_SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT))
+                                    .child(format!("{} · {}", entry.tool, entry.client)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(theme::MUTED))
+                                    .child(format!(
+                                        "{} · {}",
+                                        entry.timestamp.format("%d/%m %H:%M:%S"),
+                                        entry
+                                            .item_id
+                                            .map(|id| format!("elemento {}", &id.to_string()[..8]))
+                                            .unwrap_or_else(|| "sin elemento".to_string()),
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .px(px(9.0))
+                            .py(px(4.0))
+                            .rounded(px(999.0))
+                            .bg(theme::alpha(outcome_color, 0.12))
+                            .text_size(px(10.5))
+                            .font_weight(theme::WEIGHT_SEMIBOLD)
+                            .text_color(rgb(outcome_color))
+                            .child(outcome_label),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+
+        if entries.is_empty() {
+            entries.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.0))
+                    .py(px(44.0))
+                    .child(components::icon(
+                        "icons/spark.svg",
+                        28.0,
+                        rgb(theme::FAINT),
+                    ))
+                    .child(
+                        div()
+                            .text_size(px(14.0))
+                            .font_weight(theme::WEIGHT_SEMIBOLD)
+                            .text_color(rgb(theme::TEXT_SOFT))
+                            .child("Todavía no hay actividad de agentes"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(rgb(theme::MUTED))
+                            .child(
+                                "Cuando un agente conectado consulte o pida un secreto, aparecerá aquí.",
+                            ),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        div()
+            .id("agents-view-scroll")
+            .flex_1()
+            .min_h(px(0.0))
+            .overflow_y_scroll()
+            .px(px(30.0))
+            .py(px(26.0))
+            .flex()
+            .flex_col()
+            .gap(px(18.0))
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .justify_between()
+                    .gap(px(16.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .font_weight(theme::WEIGHT_SEMIBOLD)
+                                    .text_color(rgb(theme::VIOLET))
+                                    .child("AGENTES"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(24.0))
+                                    .font_weight(theme::WEIGHT_SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT))
+                                    .child("Actividad de agentes"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .text_color(rgb(theme::MUTED))
+                                    .child(
+                                        "Consulta qué ha pedido cada agente y controla los permisos temporales.",
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(9.0))
+                            .child(components::ghost_button(
+                                "agents-refresh",
+                                if active_grants > 0 {
+                                    "Revocar permisos"
+                                } else {
+                                    "Sin permisos activos"
+                                },
+                                cx.listener(|this, _, _, cx| this.revoke_all_grants(cx)),
+                            )),
+                    ),
+            )
+            .child(
+                components::glass_card()
+                    .p(px(18.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .child(
+                                div()
+                                    .text_size(px(14.0))
+                                    .font_weight(theme::WEIGHT_SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT))
+                                    .child("Acceso de agentes"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(rgb(theme::MUTED))
+                                    .child(if enabled {
+                                        "Activo · metadatos por defecto; los secretos requieren aprobación."
+                                    } else {
+                                        "Desactivado · solo se responde al estado de la bóveda."
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("agents-toggle-access")
+                            .h(px(36.0))
+                            .px(px(14.0))
+                            .rounded(px(11.0))
+                            .flex()
+                            .items_center()
+                            .cursor_pointer()
+                            .bg(if enabled {
+                                theme::alpha(theme::MINT, 0.14)
+                            } else {
+                                theme::alpha(theme::DANGER, 0.14)
+                            })
+                            .border_1()
+                            .border_color(if enabled {
+                                theme::alpha(theme::MINT, 0.28)
+                            } else {
+                                theme::alpha(theme::DANGER, 0.28)
+                            })
+                            .text_size(px(12.0))
+                            .font_weight(theme::WEIGHT_SEMIBOLD)
+                            .text_color(if enabled {
+                                rgb(theme::MINT)
+                            } else {
+                                rgb(theme::DANGER)
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_agent_access(cx)))
+                            .child(if enabled { "Desactivar" } else { "Activar" }),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(components::section_label("HISTORIAL LOCAL"))
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(rgb(theme::FAINT))
+                            .child(format!("{} registros", self.audit_log.len())),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .children(entries),
+            )
+            .into_any_element()
+    }
+}
+
+fn approval_detail_row(label: &'static str, value: String) -> AnyElement {
+    div()
+        .flex()
+        .items_start()
+        .gap(px(12.0))
+        .child(
+            div()
+                .w(px(82.0))
+                .flex_none()
+                .text_size(px(10.5))
+                .font_weight(theme::WEIGHT_SEMIBOLD)
+                .text_color(rgb(theme::FAINT))
+                .child(label),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(px(12.5))
+                .text_color(rgb(theme::TEXT))
+                .child(value),
+        )
+        .into_any_element()
+}

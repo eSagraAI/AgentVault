@@ -15,15 +15,30 @@
 pub mod crypto;
 pub mod error;
 pub mod generator;
+pub mod health;
 pub mod model;
 pub mod paths;
+pub mod totp;
+pub mod transfer;
 pub mod vault;
+pub mod wordlist;
 
 pub use error::VaultError;
-pub use generator::{GeneratedPassword, PasswordOptions, generate_password};
+pub use generator::{
+    GeneratedPassphrase, GeneratedPassword, MAX_PASSPHRASE_WORDS, MAX_PASSWORD_LENGTH,
+    MIN_PASSPHRASE_WORDS, MIN_PASSWORD_LENGTH, PassphraseOptions, PasswordOptions,
+    generate_passphrase, generate_password,
+};
+pub use health::{HealthReport, OLD_PASSWORD_DAYS, analyze_health, password_strength_score};
 pub use model::{
     ApiKeyData, CreditCardData, IdentityData, Item, ItemData, ItemDraft, ItemKind, ItemSummary,
-    LoginData, SecretString, SecureNoteData, SshKeyData, VAULT_SCHEMA_VERSION, Vault,
+    LoginData, Secret, SecretString, SecureNoteData, SshKeyData, VAULT_SCHEMA_VERSION, Vault,
 };
 pub use paths::{default_data_dir, default_vault_path, resolve_vault_path};
+pub use totp::{TotpAlgorithm, TotpCode, TotpConfig, decode_base32, now_unix_secs, totp_code};
+pub use transfer::{
+    EXPORT_FORMAT, EXPORT_VERSION, ExportItem, ImportResult, VaultExport, export_csv,
+    export_vault_json, import_1password_csv, import_bitwarden_csv, import_bitwarden_json,
+    import_csv, import_vault_json,
+};
 pub use vault::{VaultSession, VaultStats};

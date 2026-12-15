@@ -13,10 +13,11 @@ use zeroize::Zeroizing;
 
 use crate::{
     crypto::{
-        KdfParams, NONCE_LEN, SALT_LEN, VAULT_FORMAT, VAULT_FORMAT_VERSION, decrypt_payload,
-        derive_key, encrypt_payload, random_bytes,
+        KEY_LEN, KdfParams, NONCE_LEN, SALT_LEN, VAULT_FORMAT, VAULT_FORMAT_VERSION,
+        decrypt_payload, derive_key, encrypt_payload, random_bytes,
     },
     error::VaultError,
+    health::{HealthReport, analyze_health},
     model::{
         Item, ItemData, ItemDraft, ItemKind, ItemSummary, SecretString, VAULT_SCHEMA_VERSION, Vault,
     },
@@ -95,8 +96,45 @@ struct VaultFile {
     version: u32,
     vault_id: Uuid,
     kdf: KdfHeader,
+    /// V2 only: data encryption key wrapped by the password-derived KEK.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wrapped_key: Option<WrappedKeyHeader>,
     nonce: String,
     ciphertext: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct WrappedKeyHeader {
+    nonce: String,
+    ciphertext: String,
+}
+
+#[derive(Debug, Clone)]
+struct WrappedKey {
+    nonce: [u8; NONCE_LEN],
+    ciphertext: Vec<u8>,
+}
+
+impl WrappedKey {
+    fn to_header(&self) -> WrappedKeyHeader {
+        WrappedKeyHeader {
+            nonce: STANDARD.encode(self.nonce),
+            ciphertext: STANDARD.encode(&self.ciphertext),
+        }
+    }
+
+    fn from_header(header: &WrappedKeyHeader) -> Result<Self, VaultError> {
+        let nonce_bytes = STANDARD.decode(&header.nonce).map_err(|_| {
+            VaultError::InvalidFormat("wrapped key nonce is not valid base64".to_string())
+        })?;
+        let nonce: [u8; NONCE_LEN] = nonce_bytes.try_into().map_err(|_| {
+            VaultError::InvalidFormat(format!("wrapped key nonce must be {NONCE_LEN} bytes"))
+        })?;
+        let ciphertext = STANDARD.decode(&header.ciphertext).map_err(|_| {
+            VaultError::InvalidFormat("wrapped key ciphertext is not valid base64".to_string())
+        })?;
+        Ok(Self { nonce, ciphertext })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -148,14 +186,37 @@ struct VaultHeader {
     vault_id: Uuid,
     kdf: KdfParams,
     salt: [u8; SALT_LEN],
+    version: u32,
 }
 
-fn associated_data(format: &str, version: u32, vault_id: Uuid, kdf: &KdfHeader) -> Vec<u8> {
+fn kdf_associated_data(version: u32, vault_id: Uuid, kdf: &KdfHeader) -> Vec<u8> {
     format!(
-        "{format}|{version}|{vault_id}|{}|{}|{}|{}|{}",
+        "{VAULT_FORMAT}|{version}|{vault_id}|{}|{}|{}|{}|{}",
         kdf.algorithm, kdf.salt, kdf.m_cost_kib, kdf.t_cost, kdf.p_cost
     )
     .into_bytes()
+}
+
+fn wrap_associated_data(version: u32, vault_id: Uuid, kdf: &KdfHeader) -> Vec<u8> {
+    let mut aad = kdf_associated_data(version, vault_id, kdf);
+    aad.extend_from_slice(b"|wrap-key");
+    aad
+}
+
+fn payload_associated_data(
+    version: u32,
+    vault_id: Uuid,
+    kdf: &KdfHeader,
+    wrapped_key: Option<&WrappedKeyHeader>,
+) -> Vec<u8> {
+    let mut aad = kdf_associated_data(version, vault_id, kdf);
+    if let Some(wrapped) = wrapped_key {
+        aad.extend_from_slice(b"|keys:");
+        aad.extend_from_slice(wrapped.nonce.as_bytes());
+        aad.push(b':');
+        aad.extend_from_slice(wrapped.ciphertext.as_bytes());
+    }
+    aad
 }
 
 /// An unlocked vault session. Dropping it zeroizes the derived key.
@@ -166,7 +227,10 @@ pub struct VaultSession {
     path: PathBuf,
     vault: Vault,
     header: VaultHeader,
-    key: Zeroizing<[u8; crate::crypto::KEY_LEN]>,
+    /// Payload encryption key (the DEK for v2 vaults, the direct derived key for v1).
+    key: Zeroizing<[u8; KEY_LEN]>,
+    /// Present for v2 vaults: the DEK wrapped with the password-derived KEK.
+    wrapped_key: Option<WrappedKey>,
     dirty: bool,
 }
 
@@ -203,19 +267,29 @@ impl VaultSession {
         kdf.validate()?;
 
         let salt = random_bytes::<SALT_LEN>()?;
-        let key = Zeroizing::new(derive_key(password, &salt, &kdf)?);
+        let kek = Zeroizing::new(derive_key(password, &salt, &kdf)?);
+        let dek = Zeroizing::new(random_bytes::<KEY_LEN>()?);
         let vault = Vault::new(name);
+        let kdf_header = KdfHeader::new(kdf, &salt);
+        let wrap_aad = wrap_associated_data(VAULT_FORMAT_VERSION, vault.id, &kdf_header);
+        let (wrapped_nonce, wrapped_ciphertext) = encrypt_payload(&(*dek), &kek, &wrap_aad)?;
+        let wrapped_key = WrappedKey {
+            nonce: wrapped_nonce,
+            ciphertext: wrapped_ciphertext,
+        };
         let header = VaultHeader {
             vault_id: vault.id,
             kdf,
             salt,
+            version: VAULT_FORMAT_VERSION,
         };
 
         let mut session = Self {
             path,
             vault,
             header,
-            key,
+            key: dek,
+            wrapped_key: Some(wrapped_key),
             dirty: true,
         };
         session.save()?;
@@ -243,12 +317,12 @@ impl VaultSession {
                 file.format
             )));
         }
-        if file.version != VAULT_FORMAT_VERSION {
+        if !matches!(file.version, 1 | VAULT_FORMAT_VERSION) {
             return Err(VaultError::UnsupportedVersion(file.version));
         }
 
         let (params, salt) = file.kdf.parse()?;
-        let key = Zeroizing::new(derive_key(password, &salt, &params)?);
+        let kek = Zeroizing::new(derive_key(password, &salt, &params)?);
 
         let nonce_bytes = STANDARD
             .decode(&file.nonce)
@@ -260,8 +334,29 @@ impl VaultSession {
             .decode(&file.ciphertext)
             .map_err(|_| VaultError::InvalidFormat("ciphertext is not valid base64".to_string()))?;
 
-        let aad = associated_data(&file.format, file.version, file.vault_id, &file.kdf);
-        let plaintext = decrypt_payload(&nonce, &ciphertext, &key, &aad)?;
+        let (key, wrapped_key, plaintext) = if file.version == 1 {
+            let aad = kdf_associated_data(1, file.vault_id, &file.kdf);
+            let plaintext = decrypt_payload(&nonce, &ciphertext, &kek, &aad)?;
+            (kek, None, plaintext)
+        } else {
+            let wrapped_header = file.wrapped_key.as_ref().ok_or_else(|| {
+                VaultError::InvalidFormat("v2 vault is missing wrapped_key".to_string())
+            })?;
+            let wrapped = WrappedKey::from_header(wrapped_header)?;
+            let wrap_aad = wrap_associated_data(file.version, file.vault_id, &file.kdf);
+            let dek_bytes = decrypt_payload(&wrapped.nonce, &wrapped.ciphertext, &kek, &wrap_aad)?;
+            let dek: [u8; KEY_LEN] = dek_bytes.as_slice().try_into().map_err(|_| {
+                VaultError::InvalidFormat(format!("unwrapped data key must be {KEY_LEN} bytes"))
+            })?;
+            let payload_aad = payload_associated_data(
+                file.version,
+                file.vault_id,
+                &file.kdf,
+                Some(wrapped_header),
+            );
+            let plaintext = decrypt_payload(&nonce, &ciphertext, &dek, &payload_aad)?;
+            (Zeroizing::new(dek), Some(wrapped), plaintext)
+        };
         let vault: Vault = serde_json::from_slice(&plaintext)
             .map_err(|err| VaultError::InvalidFormat(format!("payload is not valid: {err}")))?;
 
@@ -281,8 +376,10 @@ impl VaultSession {
                 vault_id: file.vault_id,
                 kdf: params,
                 salt,
+                version: file.version,
             },
             key,
+            wrapped_key,
             dirty: false,
         })
     }
@@ -315,6 +412,85 @@ impl VaultSession {
     /// Category counts and totals.
     pub fn stats(&self) -> VaultStats {
         VaultStats::from_vault(&self.vault)
+    }
+
+    /// Local health summary (weak, reused, old, missing TOTP).
+    pub fn health_report(&self) -> HealthReport {
+        analyze_health(&self.vault)
+    }
+
+    /// Updates the favorite flag for an existing item.
+    pub fn set_favorite(&mut self, id: Uuid, favorite: bool) -> Result<(), VaultError> {
+        let item = self
+            .vault
+            .items
+            .iter_mut()
+            .find(|item| item.id == id)
+            .ok_or(VaultError::ItemNotFound(id))?;
+        item.favorite = favorite;
+        item.updated_at = Utc::now();
+        self.touch();
+        Ok(())
+    }
+
+    /// Changes the master password without re-encrypting the vault payload.
+    ///
+    /// V1 vaults are upgraded to the wrapped-key format on the next save. The
+    /// current password is verified before deriving the new wrapping key.
+    pub fn change_password(
+        &mut self,
+        current_password: &str,
+        new_password: &str,
+    ) -> Result<(), VaultError> {
+        if new_password.chars().count() < MIN_MASTER_PASSWORD_CHARS {
+            return Err(VaultError::InvalidInput(format!(
+                "master password must contain at least {MIN_MASTER_PASSWORD_CHARS} characters"
+            )));
+        }
+        let current_kdf_header = KdfHeader::new(self.header.kdf, &self.header.salt);
+        let current_kek = Zeroizing::new(derive_key(
+            current_password,
+            &self.header.salt,
+            &self.header.kdf,
+        )?);
+        match self.header.version {
+            1 => {
+                if *current_kek != *self.key {
+                    return Err(VaultError::InvalidPassword);
+                }
+            }
+            version if version == VAULT_FORMAT_VERSION => {
+                let wrapped = self.wrapped_key.as_ref().ok_or_else(|| {
+                    VaultError::InvalidFormat("v2 vault is missing wrapped_key".to_string())
+                })?;
+                let wrap_aad =
+                    wrap_associated_data(version, self.header.vault_id, &current_kdf_header);
+                let dek_bytes =
+                    decrypt_payload(&wrapped.nonce, &wrapped.ciphertext, &current_kek, &wrap_aad)?;
+                if dek_bytes.as_slice() != self.key.as_slice() {
+                    return Err(VaultError::InvalidPassword);
+                }
+            }
+            version => return Err(VaultError::UnsupportedVersion(version)),
+        }
+
+        let kdf = self.header.kdf;
+        let salt = random_bytes::<SALT_LEN>()?;
+        let new_kek = Zeroizing::new(derive_key(new_password, &salt, &kdf)?);
+        let kdf_header = KdfHeader::new(kdf, &salt);
+        let wrap_aad =
+            wrap_associated_data(VAULT_FORMAT_VERSION, self.header.vault_id, &kdf_header);
+        let (wrapped_nonce, wrapped_ciphertext) =
+            encrypt_payload(&(*self.key), &new_kek, &wrap_aad)?;
+        self.header.version = VAULT_FORMAT_VERSION;
+        self.header.kdf = kdf;
+        self.header.salt = salt;
+        self.wrapped_key = Some(WrappedKey {
+            nonce: wrapped_nonce,
+            ciphertext: wrapped_ciphertext,
+        });
+        self.dirty = true;
+        self.save()
     }
 
     /// Finds an item by id.
@@ -417,18 +593,27 @@ impl VaultSession {
         self.vault.updated_at = Utc::now();
         let plaintext = serde_json::to_vec(&self.vault)?;
         let kdf_header = KdfHeader::new(self.header.kdf, &self.header.salt);
-        let aad = associated_data(
-            VAULT_FORMAT,
-            VAULT_FORMAT_VERSION,
+        let (version, wrapped_header) = if self.header.version == VAULT_FORMAT_VERSION {
+            let wrapped = self.wrapped_key.as_ref().ok_or_else(|| {
+                VaultError::InvalidFormat("v2 vault is missing wrapped_key".to_string())
+            })?;
+            (VAULT_FORMAT_VERSION, Some(wrapped.to_header()))
+        } else {
+            (self.header.version, None)
+        };
+        let aad = payload_associated_data(
+            version,
             self.header.vault_id,
             &kdf_header,
+            wrapped_header.as_ref(),
         );
         let (nonce, ciphertext) = encrypt_payload(&plaintext, &self.key, &aad)?;
         let file = VaultFile {
             format: VAULT_FORMAT.to_string(),
-            version: VAULT_FORMAT_VERSION,
+            version,
             vault_id: self.header.vault_id,
             kdf: kdf_header,
+            wrapped_key: wrapped_header,
             nonce: STANDARD.encode(nonce),
             ciphertext: STANDARD.encode(ciphertext),
         };
@@ -900,5 +1085,97 @@ mod tests {
         assert!(params.t_cost >= 3);
         assert!(params.p_cost >= 4);
         assert!(params.validate().is_ok());
+    }
+
+    #[test]
+    fn change_password_rewraps_key_without_losing_items() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("vault.avault");
+        let mut session =
+            VaultSession::create_with_kdf(&path, "Personal", PASSWORD, fast_kdf()).unwrap();
+        session
+            .add_item(login_draft("GitHub", "octo", "s3cret-pass-2026"))
+            .unwrap();
+        session.save().unwrap();
+
+        assert!(matches!(
+            session.change_password("wrong-password", "N3w-Master-Passw0rd!"),
+            Err(VaultError::InvalidPassword)
+        ));
+        session
+            .change_password(PASSWORD, "N3w-Master-Passw0rd!")
+            .unwrap();
+        assert!(!session.is_dirty());
+        let raw: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(raw["version"], 2);
+        assert!(raw["wrapped_key"].is_object());
+        drop(session);
+
+        assert!(matches!(
+            VaultSession::open(&path, PASSWORD),
+            Err(VaultError::InvalidPassword)
+        ));
+        let reopened = VaultSession::open(&path, "N3w-Master-Passw0rd!").unwrap();
+        assert_eq!(reopened.len(), 1);
+        assert_eq!(reopened.list_summaries()[0].title, "GitHub");
+    }
+
+    #[test]
+    fn v2_wrapped_key_tampering_fails_closed() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("vault.avault");
+        let session =
+            VaultSession::create_with_kdf(&path, "Personal", PASSWORD, fast_kdf()).unwrap();
+        drop(session);
+
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let encoded = file["wrapped_key"]["ciphertext"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut decoded = STANDARD.decode(encoded).unwrap();
+        decoded[0] ^= 0x01;
+        file["wrapped_key"]["ciphertext"] = serde_json::Value::String(STANDARD.encode(decoded));
+        fs::write(&path, serde_json::to_vec_pretty(&file).unwrap()).unwrap();
+        assert!(matches!(
+            VaultSession::open(&path, PASSWORD),
+            Err(VaultError::InvalidPassword)
+        ));
+    }
+
+    #[test]
+    fn v1_envelope_still_opens_and_upgrades_on_password_change() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("legacy.avault");
+        let vault = Vault::new("Legacy");
+        let params = fast_kdf();
+        let salt = random_bytes::<SALT_LEN>().unwrap();
+        let key = derive_key(PASSWORD, &salt, &params).unwrap();
+        let kdf_header = KdfHeader::new(params, &salt);
+        let aad = kdf_associated_data(1, vault.id, &kdf_header);
+        let plaintext = serde_json::to_vec(&vault).unwrap();
+        let (nonce, ciphertext) = encrypt_payload(&plaintext, &key, &aad).unwrap();
+        let file = VaultFile {
+            format: VAULT_FORMAT.to_string(),
+            version: 1,
+            vault_id: vault.id,
+            kdf: kdf_header,
+            wrapped_key: None,
+            nonce: STANDARD.encode(nonce),
+            ciphertext: STANDARD.encode(ciphertext),
+        };
+        fs::write(&path, serde_json::to_vec_pretty(&file).unwrap()).unwrap();
+
+        let mut session = VaultSession::open(&path, PASSWORD).unwrap();
+        assert_eq!(session.name(), "Legacy");
+        session
+            .change_password(PASSWORD, "N3w-Master-Passw0rd!")
+            .unwrap();
+        let raw: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(raw["version"], 2);
+        drop(session);
+        let reopened = VaultSession::open(&path, "N3w-Master-Passw0rd!").unwrap();
+        assert_eq!(reopened.name(), "Legacy");
     }
 }

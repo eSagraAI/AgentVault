@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Antes de proponer, revisa `PLAN.md` (fases y backlog) y `docs/SECURITY.md`. Las propuestas que afecten a cripto, almacenamiento o acceso de agentes requieren apartado de seguridad.
+        Antes de proponer, revisa `docs/SECURITY.md` y `docs/MCP.md`. Las propuestas que afecten a cripto, almacenamiento o acceso de agentes requieren apartado de seguridad.
   - type: textarea
     id: problem
     attributes:

@@ -15,7 +15,9 @@ impl AppView {
         };
         let stats = session.stats();
         let sidebar = self.render_sidebar(&stats, cx);
-        let body = if stats.total_items == 0 {
+        let body = if self.selected_filter == Filter::Agents {
+            self.render_agents_view(cx)
+        } else if stats.total_items == 0 {
             self.render_empty_vault(cx)
         } else if self.selected_filter == Filter::Overview {
             self.render_overview(session, &stats, cx)
@@ -24,7 +26,7 @@ impl AppView {
                 .search(&self.search_query)
                 .into_iter()
                 .filter(|summary| match self.selected_filter {
-                    Filter::Overview => false,
+                    Filter::Overview | Filter::Agents => false,
                     Filter::All => true,
                     Filter::Favorites => summary.favorite,
                     Filter::Kind(kind) => summary.kind == kind,
@@ -191,6 +193,15 @@ impl AppView {
                         Filter::Favorites,
                         theme::AMBER,
                         cx,
+                    ))
+                    .child(self.nav_item(
+                        "nav-agents",
+                        "icons/spark.svg",
+                        "Agentes",
+                        None,
+                        Filter::Agents,
+                        theme::VIOLET,
+                        cx,
                     )),
             )
             .child(
@@ -212,6 +223,73 @@ impl AppView {
                     )
                 }),
             ))
+            .child(
+                div()
+                    .mt(px(18.0))
+                    .px(px(8.0))
+                    .child(components::section_label("HERRAMIENTAS")),
+            )
+            .child(
+                div()
+                    .mt(px(8.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.0))
+                    .child(
+                        div()
+                            .id("nav-generator")
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .h(px(37.0))
+                            .px(px(10.0))
+                            .rounded(px(11.0))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.045)))
+                            .active(|style| style.opacity(0.78))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_generator(window, cx);
+                            }))
+                            .child(components::icon("icons/key.svg", 16.5, rgb(theme::MINT)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(13.0))
+                                    .font_weight(theme::WEIGHT_MEDIUM)
+                                    .text_color(rgb(theme::TEXT_SOFT))
+                                    .child("Generador"),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("nav-settings")
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .h(px(37.0))
+                            .px(px(10.0))
+                            .rounded(px(11.0))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.045)))
+                            .active(|style| style.opacity(0.78))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_change_password(window, cx);
+                            }))
+                            .child(components::icon(
+                                "icons/settings.svg",
+                                16.5,
+                                rgb(theme::TEXT_SOFT),
+                            ))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(13.0))
+                                    .font_weight(theme::WEIGHT_MEDIUM)
+                                    .text_color(rgb(theme::TEXT_SOFT))
+                                    .child("Ajustes"),
+                            ),
+                    ),
+            )
             .child(div().flex_1());
 
         sidebar = sidebar
@@ -283,6 +361,49 @@ impl AppView {
                 theme::AMBER,
                 cx,
             ))
+            .child(self.rail_nav(
+                "rail-agents",
+                "icons/spark.svg",
+                Filter::Agents,
+                theme::VIOLET,
+                cx,
+            ))
+            .child(
+                div()
+                    .id("rail-generator")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(42.0))
+                    .rounded(px(12.0))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme::alpha(theme::MINT, 0.10)))
+                    .active(|style| style.opacity(0.78))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_generator(window, cx);
+                    }))
+                    .child(components::icon("icons/key.svg", 18.0, rgb(theme::MINT))),
+            )
+            .child(
+                div()
+                    .id("rail-settings")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(42.0))
+                    .rounded(px(12.0))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.07)))
+                    .active(|style| style.opacity(0.78))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_change_password(window, cx);
+                    }))
+                    .child(components::icon(
+                        "icons/settings.svg",
+                        18.0,
+                        rgb(theme::TEXT_SOFT),
+                    )),
+            )
             .child(
                 div()
                     .my(px(2.0))
@@ -591,7 +712,7 @@ impl AppView {
             .hover(|style| style.bg(theme::alpha(theme::VIOLET, 0.15)))
             .active(|style| style.opacity(0.78))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.set_filter(Filter::Overview, cx);
+                this.set_filter(Filter::Agents, cx);
             }))
             .child(components::icon(
                 "icons/spark.svg",
@@ -938,8 +1059,10 @@ impl AppView {
         let kind = item.kind();
         let accent = theme::kind_color(kind);
         let item_id = item.id;
+        let delete_title = item.title.clone();
 
         let mut rows: Vec<Div> = Vec::new();
+        let mut extra_sections: Vec<AnyElement> = Vec::new();
         match &item.data {
             ItemData::Login(login) => {
                 rows.push(detail_row(
@@ -985,6 +1108,16 @@ impl AppView {
                         format!("copy-totp-{item_id}"),
                         cx,
                     ));
+                    if let Ok(code) = av_core::totp_code(
+                        totp.expose(),
+                        av_core::now_unix_secs(),
+                        av_core::TotpConfig::default(),
+                    ) {
+                        extra_sections.push(detail_section(
+                            "CÓDIGO TOTP",
+                            vec![totp_row(&code, item_id, cx)],
+                        ));
+                    }
                 }
             }
             ItemData::ApiKey(api_key) => {
@@ -1289,47 +1422,82 @@ impl AppView {
                 )
                 .child(
                     div()
-                        .id("detail-toggle-reveal")
                         .flex_none()
                         .flex()
                         .items_center()
-                        .gap(px(7.0))
-                        .h(px(36.0))
-                        .px(px(12.0))
-                        .rounded(px(11.0))
-                        .bg(theme::alpha(0xFFFFFF, if reveal { 0.075 } else { 0.04 }))
-                        .border_1()
-                        .border_color(if reveal {
-                            theme::alpha(theme::MINT, 0.36)
-                        } else {
-                            theme::alpha(0xFFFFFF, 0.08)
-                        })
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.085)))
-                        .active(|style| style.opacity(0.78))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.reveal_current = !this.reveal_current;
-                            cx.notify();
-                        }))
-                        .child(components::icon(
-                            reveal_icon,
-                            15.0,
-                            if reveal {
-                                rgb(theme::MINT)
+                        .gap(px(6.0))
+                        .child(components::icon_button(
+                            "detail-toggle-favorite",
+                            "icons/star.svg",
+                            16.0,
+                            if item.favorite {
+                                rgb(theme::AMBER)
                             } else {
-                                rgb(theme::TEXT_SOFT)
+                                rgb(theme::MUTED)
                             },
+                            cx.listener(|this, _, _, cx| this.toggle_favorite_selected(cx)),
+                        ))
+                        .child(components::icon_button(
+                            "detail-edit",
+                            "icons/edit.svg",
+                            16.0,
+                            rgb(theme::TEXT_SOFT),
+                            cx.listener(move |this, _, window, cx| {
+                                this.open_edit_modal(item_id, window, cx);
+                            }),
+                        ))
+                        .child(components::icon_button(
+                            "detail-delete",
+                            "icons/trash.svg",
+                            16.0,
+                            rgb(theme::DANGER),
+                            cx.listener(move |this, _, _, cx| {
+                                this.request_delete(item_id, delete_title.clone(), cx);
+                            }),
                         ))
                         .child(
                             div()
-                                .text_size(px(12.0))
-                                .font_weight(theme::WEIGHT_MEDIUM)
-                                .text_color(if reveal {
-                                    rgb(theme::MINT)
+                                .id("detail-toggle-reveal")
+                                .flex()
+                                .items_center()
+                                .gap(px(7.0))
+                                .h(px(36.0))
+                                .px(px(12.0))
+                                .rounded(px(11.0))
+                                .bg(theme::alpha(0xFFFFFF, if reveal { 0.075 } else { 0.04 }))
+                                .border_1()
+                                .border_color(if reveal {
+                                    theme::alpha(theme::MINT, 0.36)
                                 } else {
-                                    rgb(theme::TEXT_SOFT)
+                                    theme::alpha(0xFFFFFF, 0.08)
                                 })
-                                .child(reveal_label),
+                                .cursor_pointer()
+                                .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.085)))
+                                .active(|style| style.opacity(0.78))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.reveal_current = !this.reveal_current;
+                                    cx.notify();
+                                }))
+                                .child(components::icon(
+                                    reveal_icon,
+                                    15.0,
+                                    if reveal {
+                                        rgb(theme::MINT)
+                                    } else {
+                                        rgb(theme::TEXT_SOFT)
+                                    },
+                                ))
+                                .child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .font_weight(theme::WEIGHT_MEDIUM)
+                                        .text_color(if reveal {
+                                            rgb(theme::MINT)
+                                        } else {
+                                            rgb(theme::TEXT_SOFT)
+                                        })
+                                        .child(reveal_label),
+                                ),
                         ),
                 ),
         );
@@ -1345,7 +1513,17 @@ impl AppView {
         }
 
         detail = detail
-            .child(detail_section("CREDENCIALES", rows))
+            .child(detail_section(
+                if matches!(kind, ItemKind::SecureNote) {
+                    "CONTENIDO"
+                } else {
+                    "CREDENCIALES"
+                },
+                rows,
+            ))
+            .when(!extra_sections.is_empty(), |element| {
+                element.children(extra_sections)
+            })
             .child(if let Some(notes) = &item.notes {
                 detail_section(
                     "NOTAS",
@@ -1386,6 +1564,72 @@ impl AppView {
 
         detail.into_any_element()
     }
+}
+
+fn totp_row(code: &av_core::TotpCode, item_id: uuid::Uuid, cx: &mut Context<AppView>) -> Div {
+    let formatted = if code.code.len() == 6 {
+        format!("{} {}", &code.code[..3], &code.code[3..])
+    } else {
+        code.code.clone()
+    };
+    let copy_value = code.code.clone();
+    let progress = (code.seconds_remaining as f32 / code.period.max(1) as f32).clamp(0.0, 1.0);
+    div()
+        .flex()
+        .items_center()
+        .gap(px(14.0))
+        .px(px(16.0))
+        .py(px(13.0))
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .text_size(px(10.5))
+                        .font_weight(theme::WEIGHT_SEMIBOLD)
+                        .text_color(rgb(theme::FAINT))
+                        .child(format!(
+                            "CÓDIGO ACTUAL · caduca en {} s",
+                            code.seconds_remaining
+                        )),
+                )
+                .child(
+                    div()
+                        .font_family(theme::mono_font())
+                        .text_size(px(24.0))
+                        .font_weight(theme::WEIGHT_SEMIBOLD)
+                        .text_color(rgb(theme::MINT))
+                        .child(formatted),
+                )
+                .child(
+                    div()
+                        .w(px(220.0))
+                        .h(px(4.0))
+                        .rounded_full()
+                        .bg(theme::alpha(0xFFFFFF, 0.07))
+                        .child(
+                            div()
+                                .w(px(220.0 * progress))
+                                .h_full()
+                                .rounded_full()
+                                .bg(theme::primary_gradient()),
+                        ),
+                ),
+        )
+        .child(components::icon_button(
+            SharedString::from(format!("copy-totp-code-{item_id}")),
+            "icons/copy.svg",
+            16.0,
+            rgb(theme::MUTED),
+            cx.listener(move |this, _, _, cx| {
+                this.copy_value(copy_value.clone(), true, cx);
+            }),
+        ))
 }
 
 fn detail_section(title: &'static str, rows: Vec<Div>) -> AnyElement {
