@@ -6,6 +6,7 @@ mod i18n;
 mod mcp_remote;
 mod tailscale;
 mod theme;
+mod tray;
 mod typing;
 mod update;
 
