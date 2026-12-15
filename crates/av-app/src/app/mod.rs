@@ -767,6 +767,9 @@ pub struct AppView {
     pub(crate) settings_open: bool,
     pub(crate) keychain_available: bool,
     pub(crate) quitting: bool,
+    pub(crate) main_window: Option<gpui::AnyWindowHandle>,
+    pub(crate) tray: Option<crate::tray::TrayController>,
+    pub(crate) tray_error: Option<String>,
     pub(crate) update_available: Option<crate::update::AvailableUpdate>,
     pub(crate) update_checking: bool,
     pub(crate) update_installing: bool,
@@ -876,6 +879,9 @@ impl AppView {
             settings_open: false,
             keychain_available,
             quitting: false,
+            main_window: None,
+            tray: None,
+            tray_error: None,
             update_available: None,
             update_checking: false,
             update_installing: false,
@@ -889,14 +895,18 @@ impl AppView {
                     match ipc_rx.try_recv() {
                         Ok(event) => events.push(event),
                         Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                        Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
                     }
                 }
-                if !events.is_empty()
+                let tray_actions = crate::tray::poll_events();
+                if (!events.is_empty() || !tray_actions.is_empty())
                     && this
                         .update(cx, |app, cx| {
                             for event in events {
                                 app.handle_ipc_request(event, cx);
+                            }
+                            for action in tray_actions {
+                                app.handle_tray_action(action, cx);
                             }
                         })
                         .is_err()
@@ -936,20 +946,22 @@ impl AppView {
     }
 
     pub(crate) fn observe_bounds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.main_window = Some(window.window_handle());
         let view = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             let Some(view) = view.upgrade() else {
                 return true;
             };
-            let (quitting, background) = {
+            let background = {
                 let app = view.read(cx);
-                (
+                should_background_on_close(
                     app.quitting,
-                    app.preferences.background_on_close && app.screen == Screen::Unlocked,
+                    app.preferences.background_on_close,
+                    app.screen,
                 )
             };
-            if background && !quitting {
-                window.minimize_window();
+            if background {
+                view.update(cx, |app, cx| app.hide_to_tray(window, cx));
                 false
             } else {
                 true
@@ -966,6 +978,78 @@ impl AppView {
                 cx.notify();
             }
         }));
+    }
+
+    pub(crate) fn hide_to_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tooltip = t(
+            "AgentVault — en segundo plano",
+            "AgentVault — running in background",
+        );
+        let tray_visible = if let Some(tray) = &self.tray {
+            match tray.set_visible(true, tooltip) {
+                Ok(()) => true,
+                Err(err) => {
+                    self.tray_error = Some(err);
+                    false
+                }
+            }
+        } else {
+            match crate::tray::TrayController::new() {
+                Ok(tray) => {
+                    let result = tray.set_visible(true, tooltip);
+                    self.tray = Some(tray);
+                    if let Err(err) = result {
+                        self.tray_error = Some(err);
+                        false
+                    } else {
+                        true
+                    }
+                }
+                Err(err) => {
+                    self.tray_error = Some(err);
+                    false
+                }
+            }
+        };
+        if !tray_visible {
+            window.minimize_window();
+            self.show_toast(
+                t(
+                    "No se pudo usar la bandeja del sistema; ventana minimizada.",
+                    "Could not use the system tray; window minimized.",
+                ),
+                cx,
+            );
+            return;
+        }
+        crate::tray::hide_window(window);
+        self.last_activity = std::time::Instant::now();
+        cx.notify();
+    }
+
+    pub(crate) fn show_from_tray(&mut self, cx: &mut Context<Self>) {
+        if let Some(tray) = &self.tray {
+            let _ = tray.set_visible(false, "AgentVault");
+        }
+        self.last_activity = std::time::Instant::now();
+        if let Some(handle) = self.main_window {
+            let _ = handle.update(cx, |_, window, cx| {
+                crate::tray::show_window(window);
+                cx.activate(true);
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn handle_tray_action(
+        &mut self,
+        action: crate::tray::TrayAction,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            crate::tray::TrayAction::Show => self.show_from_tray(cx),
+            crate::tray::TrayAction::Quit => self.quit_application(cx),
+        }
     }
 
     pub(crate) fn compact_layout(&self) -> bool {
@@ -2318,6 +2402,10 @@ impl Render for AppView {
     }
 }
 
+fn should_background_on_close(quitting: bool, background_on_close: bool, screen: Screen) -> bool {
+    !quitting && background_on_close && screen == Screen::Unlocked
+}
+
 #[cfg(target_os = "windows")]
 fn titlebar_button(
     id: &'static str,
@@ -2415,6 +2503,14 @@ mod ui_tests {
     }
 
     const TEST_MASTER_PASSWORD: &str = "CorrectHorse!2026";
+
+    #[test]
+    fn close_to_tray_respects_quit_and_preferences() {
+        assert!(should_background_on_close(false, true, Screen::Unlocked));
+        assert!(!should_background_on_close(false, false, Screen::Unlocked));
+        assert!(!should_background_on_close(true, true, Screen::Unlocked));
+        assert!(!should_background_on_close(false, true, Screen::Locked));
+    }
 
     #[gpui::test]
     async fn wizard_settings_trash_and_overlays_render(cx: &mut gpui::TestAppContext) {

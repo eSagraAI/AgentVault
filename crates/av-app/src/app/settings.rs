@@ -571,6 +571,9 @@ impl AppView {
     ) {
         self.preferences.language = language;
         crate::i18n::apply_language(language);
+        if let Some(tray) = &self.tray {
+            tray.refresh_labels();
+        }
         self.persist_preferences(cx);
         cx.notify();
     }
@@ -737,6 +740,10 @@ impl AppView {
     }
 
     pub(crate) fn quit_application(&mut self, cx: &mut Context<Self>) {
+        if let Some(tray) = &self.tray {
+            let _ = tray.set_visible(false, "AgentVault");
+        }
+        self.tray = None;
         self.quitting = true;
         cx.quit();
     }
@@ -1084,13 +1091,21 @@ impl AppView {
                         "Keep running in background on close",
                     )
                     .to_string(),
-                    Some(
-                        t(
-                            "Cerrar la ventana minimiza AgentVault y mantiene el puente MCP activo. Usa Salir para terminar.",
-                            "Closing the window minimizes AgentVault and keeps the MCP bridge active. Use Quit to exit.",
+                    Some(if let Some(err) = &self.tray_error {
+                        format!(
+                            "{}: {err}",
+                            t(
+                                "Bandeja del sistema no disponible; se minimizará la ventana.",
+                                "System tray unavailable; the window will be minimized.",
+                            )
                         )
-                        .to_string(),
-                    ),
+                    } else {
+                        t(
+                            "Cerrar la ventana la oculta en la bandeja del sistema y mantiene el puente MCP activo. Usa Salir para terminar.",
+                            "Closing the window hides AgentVault in the system tray and keeps the MCP bridge active. Use Quit to exit.",
+                        )
+                        .to_string()
+                    }),
                     toggle_switch(
                         "pref-background",
                         t(

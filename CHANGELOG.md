@@ -2,6 +2,12 @@
 
 Todos los cambios notables de AgentVault se documentan aquí. Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado semántico. Proyecto open source bajo licencia MIT.
 
+## [Unreleased]
+
+### Added
+
+- **Bandeja del sistema al cerrar**: con **Seguir en segundo plano al cerrar** activo, cerrar la ventana oculta AgentVault en la bandeja del sistema con menú localizado **Abrir AgentVault / Salir de AgentVault**; clic izquierdo o doble clic restaura la ventana. Si la bandeja no está disponible, se mantiene el comportamiento de minimizar con aviso.
+
 ## [0.1.1] - 2026-12-15
 
 ### Added
