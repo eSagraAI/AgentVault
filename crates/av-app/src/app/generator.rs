@@ -13,7 +13,7 @@ use gpui::{
 use zeroize::Zeroize;
 
 use super::{AppView, Field, components};
-use crate::theme;
+use crate::{i18n::t, t_fmt, theme};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GeneratorMode {
@@ -154,7 +154,13 @@ impl AppView {
         }
         self.generator = None;
         self.active_field = Some(Field::ModalTitle);
-        self.show_toast("Contraseña aplicada al formulario.", cx);
+        self.show_toast(
+            t(
+                "Contraseña aplicada al formulario.",
+                "Password applied to the form.",
+            ),
+            cx,
+        );
     }
 
     pub(crate) fn render_generator(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -226,21 +232,33 @@ impl AppView {
             let mut chips: Vec<AnyElement> = Vec::new();
             type GeneratorToggle = (&'static str, &'static str, bool, fn(&mut GeneratorState));
             let toggles: [GeneratorToggle; 5] = [
-                ("state-upper", "Mayúsculas", generator.uppercase, |s| {
-                    s.uppercase = !s.uppercase
-                }),
-                ("state-lower", "Minúsculas", generator.lowercase, |s| {
-                    s.lowercase = !s.lowercase
-                }),
-                ("state-digits", "Números", generator.digits, |s| {
-                    s.digits = !s.digits
-                }),
-                ("state-symbols", "Símbolos", generator.symbols, |s| {
-                    s.symbols = !s.symbols
-                }),
+                (
+                    "state-upper",
+                    t("Mayúsculas", "Uppercase"),
+                    generator.uppercase,
+                    |s| s.uppercase = !s.uppercase,
+                ),
+                (
+                    "state-lower",
+                    t("Minúsculas", "Lowercase"),
+                    generator.lowercase,
+                    |s| s.lowercase = !s.lowercase,
+                ),
+                (
+                    "state-digits",
+                    t("Números", "Numbers"),
+                    generator.digits,
+                    |s| s.digits = !s.digits,
+                ),
+                (
+                    "state-symbols",
+                    t("Símbolos", "Symbols"),
+                    generator.symbols,
+                    |s| s.symbols = !s.symbols,
+                ),
                 (
                     "state-ambiguous",
-                    "Sin ambiguos",
+                    t("Sin ambiguos", "No ambiguous"),
                     generator.exclude_ambiguous,
                     |s| s.exclude_ambiguous = !s.exclude_ambiguous,
                 ),
@@ -263,14 +281,14 @@ impl AppView {
                     .flex()
                     .flex_col()
                     .gap(px(8.0))
-                    .child(components::field_label("INCLUIR"))
+                    .child(components::field_label(t("INCLUIR", "INCLUDE")))
                     .child(div().flex().flex_wrap().gap(px(7.0)).children(chips))
                     .into_any_element(),
             );
         } else {
             options.push(stepper_row(
-                "Palabras",
-                format!("{} palabras", generator.word_count),
+                t("Palabras", "Words"),
+                t_fmt!("{} palabras", "{} words", generator.word_count),
                 generator.word_count > MIN_PASSPHRASE_WORDS,
                 generator.word_count < MAX_PASSPHRASE_WORDS,
                 cx.listener(|this, _, _, cx| {
@@ -290,7 +308,7 @@ impl AppView {
             let mut chips: Vec<AnyElement> = Vec::new();
             chips.push(option_chip(
                 "state-capitalize",
-                "Capitalizar",
+                t("Capitalizar", "Capitalize"),
                 generator.capitalize,
                 cx.listener(|this, _, _, cx| {
                     if let Some(state) = this.generator.as_mut() {
@@ -301,7 +319,7 @@ impl AppView {
             ));
             chips.push(option_chip(
                 "state-number",
-                "Añadir número",
+                t("Añadir número", "Add number"),
                 generator.include_number,
                 cx.listener(|this, _, _, cx| {
                     if let Some(state) = this.generator.as_mut() {
@@ -315,7 +333,7 @@ impl AppView {
                     .flex()
                     .flex_col()
                     .gap(px(8.0))
-                    .child(components::field_label("OPCIONES"))
+                    .child(components::field_label(t("OPCIONES", "OPTIONS")))
                     .child(div().flex().flex_wrap().gap(px(7.0)).children(chips))
                     .into_any_element(),
             );
@@ -374,13 +392,16 @@ impl AppView {
                                             .text_size(px(19.0))
                                             .font_weight(theme::WEIGHT_SEMIBOLD)
                                             .text_color(rgb(theme::TEXT))
-                                            .child("Generador"),
+                                            .child(t("Generador", "Generator")),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(12.0))
                                             .text_color(rgb(theme::MUTED))
-                                            .child("Generado en tu dispositivo con el CSPRNG del sistema."),
+                                            .child(t(
+                                                "Generado en tu dispositivo con el CSPRNG del sistema.",
+                                                "Generated on your device with the system CSPRNG.",
+                                            )),
                                     ),
                             ),
                     )
@@ -401,8 +422,14 @@ impl AppView {
                     .bg(theme::alpha(0xFFFFFF, 0.035))
                     .border_1()
                     .border_color(theme::alpha(0xFFFFFF, 0.07))
-                    .child(mode_tab(GeneratorMode::Password, "Contraseña"))
-                    .child(mode_tab(GeneratorMode::Passphrase, "Frase de paso")),
+                    .child(mode_tab(
+                        GeneratorMode::Password,
+                        t("Contraseña", "Password"),
+                    ))
+                    .child(mode_tab(
+                        GeneratorMode::Passphrase,
+                        t("Frase de paso", "Passphrase"),
+                    )),
             )
             .children(options)
             .child(
@@ -420,7 +447,7 @@ impl AppView {
                             .text_size(px(10.5))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
                             .text_color(rgb(theme::FAINT))
-                            .child("RESULTADO"),
+                            .child(t("RESULTADO", "RESULT")),
                     )
                     .child(
                         div()
@@ -444,8 +471,9 @@ impl AppView {
                                 div()
                                     .text_size(px(11.5))
                                     .text_color(rgb(theme::MUTED))
-                                    .child(format!(
+                                    .child(t_fmt!(
                                         "Entropía estimada: {:.1} bits{}",
+                                        "Estimated entropy: {:.1} bits{}",
                                         generator.entropy_bits,
                                         generator
                                             .error
@@ -488,7 +516,7 @@ impl AppView {
                         div()
                             .text_size(px(11.0))
                             .text_color(rgb(theme::FAINT))
-                            .child("Esc para cerrar"),
+                            .child(t("Esc para cerrar", "Esc to close")),
                     )
                     .child(
                         div()
@@ -498,13 +526,13 @@ impl AppView {
                             .when(self.modal.is_some(), |element| {
                                 element.child(components::ghost_button(
                                     "generator-use",
-                                    "Usar en el formulario",
+                                    t("Usar en el formulario", "Use in form"),
                                     cx.listener(|this, _, _, cx| this.use_generated_in_modal(cx)),
                                 ))
                             })
                             .child(components::ghost_button(
                                 "generator-done",
-                                "Cerrar",
+                                t("Cerrar", "Close"),
                                 cx.listener(|this, _, _, cx| this.close_generator(cx)),
                             )),
                     ),

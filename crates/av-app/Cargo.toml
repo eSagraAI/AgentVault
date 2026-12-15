@@ -22,11 +22,13 @@ av-ipc.workspace = true
 chrono.workspace = true
 gpui.workspace = true
 serde_json.workspace = true
+sys-locale.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 gpui_platform.workspace = true
+windows-sys.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_platform = { workspace = true, features = ["font-kit"] }

@@ -17,7 +17,10 @@ use gpui::{
 };
 use zeroize::Zeroize;
 
-use crate::theme;
+use crate::{
+    i18n::{Locale, locale, set_locale, t},
+    t_fmt, theme,
+};
 
 const STRENGTH_MIN_SCORE: u8 = 2;
 
@@ -40,11 +43,11 @@ pub(crate) enum Filter {
 impl Filter {
     pub(crate) fn title(self) -> &'static str {
         match self {
-            Self::Overview => "Resumen",
-            Self::All => "Todos los elementos",
-            Self::Favorites => "Favoritos",
+            Self::Overview => t("Resumen", "Overview"),
+            Self::All => t("Todos los elementos", "All items"),
+            Self::Favorites => t("Favoritos", "Favorites"),
             Self::Kind(kind) => theme::kind_label(kind),
-            Self::Agents => "Actividad de agentes",
+            Self::Agents => t("Actividad de agentes", "Agent activity"),
         }
     }
 }
@@ -99,74 +102,104 @@ fn modal_fields_for(kind: ItemKind) -> Vec<ModalInput> {
         ItemKind::Login => vec![
             field(
                 "username",
-                "USUARIO O EMAIL",
-                "tu@ejemplo.com",
+                t("USUARIO O EMAIL", "USERNAME OR EMAIL"),
+                t("tu@ejemplo.com", "you@example.com"),
                 false,
                 false,
             ),
             field(
                 "password",
-                "CONTRASEÑA",
-                "Genera o escribe una contraseña",
+                t("CONTRASEÑA", "PASSWORD"),
+                t(
+                    "Genera o escribe una contraseña",
+                    "Generate or type a password",
+                ),
                 true,
                 false,
             ),
-            field("urls", "URL (OPCIONAL)", "https://…", false, false),
+            field(
+                "urls",
+                t("URL (OPCIONAL)", "URL (OPTIONAL)"),
+                "https://…",
+                false,
+                false,
+            ),
             field(
                 "totp_secret",
-                "SECRETO TOTP (OPCIONAL)",
-                "Base32, p. ej. JBSWY3DP…",
+                t("SECRETO TOTP (OPCIONAL)", "TOTP SECRET (OPTIONAL)"),
+                t("Base32, p. ej. JBSWY3DP…", "Base32, e.g. JBSWY3DP…"),
                 true,
                 false,
             ),
         ],
         ItemKind::ApiKey => vec![
-            field("provider", "PROVEEDOR", "OpenAI, Stripe…", false, false),
-            field("key", "CLAVE API", "sk-…", true, false),
+            field(
+                "provider",
+                t("PROVEEDOR", "PROVIDER"),
+                "OpenAI, Stripe…",
+                false,
+                false,
+            ),
+            field("key", t("CLAVE API", "API KEY"), "sk-…", true, false),
             field(
                 "scopes",
-                "SCOPES (OPCIONAL)",
+                t("SCOPES (OPCIONAL)", "SCOPES (OPTIONAL)"),
                 "chat, read:user",
                 false,
                 false,
             ),
             field(
                 "expires_at",
-                "CADUCA (OPCIONAL)",
-                "AAAA-MM-DD",
+                t("CADUCA (OPCIONAL)", "EXPIRES (OPTIONAL)"),
+                t("AAAA-MM-DD", "YYYY-MM-DD"),
                 false,
                 false,
             ),
         ],
         ItemKind::SecureNote => vec![field(
             "body",
-            "CONTENIDO",
-            "Escribe la nota cifrada…",
+            t("CONTENIDO", "CONTENT"),
+            t("Escribe la nota cifrada…", "Write the encrypted note…"),
             true,
             true,
         )],
         ItemKind::CreditCard => vec![
             field(
                 "cardholder",
-                "TITULAR",
-                "Nombre en la tarjeta",
+                t("TITULAR", "CARDHOLDER"),
+                t("Nombre en la tarjeta", "Name on card"),
                 false,
                 false,
             ),
-            field("number", "NÚMERO", "•••• •••• •••• ••••", true, false),
-            field("expiry", "CADUCIDAD", "MM/AA", false, false),
+            field(
+                "number",
+                t("NÚMERO", "CARD NUMBER"),
+                "•••• •••• •••• ••••",
+                true,
+                false,
+            ),
+            field(
+                "expiry",
+                t("CADUCIDAD", "EXPIRY"),
+                t("MM/AA", "MM/YY"),
+                false,
+                false,
+            ),
             field("cvv", "CVV", "123", true, false),
             field(
                 "issuer",
-                "EMISOR (OPCIONAL)",
+                t("EMISOR (OPCIONAL)", "ISSUER (OPTIONAL)"),
                 "Visa, Mastercard…",
                 false,
                 false,
             ),
             field(
                 "billing_address",
-                "DIRECCIÓN DE FACTURACIÓN (OPCIONAL)",
-                "Calle, ciudad, país",
+                t(
+                    "DIRECCIÓN DE FACTURACIÓN (OPCIONAL)",
+                    "BILLING ADDRESS (OPTIONAL)",
+                ),
+                t("Calle, ciudad, país", "Street, city, country"),
                 false,
                 true,
             ),
@@ -174,18 +207,30 @@ fn modal_fields_for(kind: ItemKind) -> Vec<ModalInput> {
         ItemKind::Identity => vec![
             field(
                 "full_name",
-                "NOMBRE COMPLETO",
-                "Nombre y apellidos",
+                t("NOMBRE COMPLETO", "FULL NAME"),
+                t("Nombre y apellidos", "First and last name"),
                 false,
                 false,
             ),
-            field("email", "EMAIL", "tu@ejemplo.com", false, false),
-            field("phone", "TELÉFONO", "+34…", false, false),
-            field("address", "DIRECCIÓN", "Calle, ciudad, país", false, true),
+            field(
+                "email",
+                "EMAIL",
+                t("tu@ejemplo.com", "you@example.com"),
+                false,
+                false,
+            ),
+            field("phone", t("TELÉFONO", "PHONE"), "+34…", false, false),
+            field(
+                "address",
+                t("DIRECCIÓN", "ADDRESS"),
+                t("Calle, ciudad, país", "Street, city, country"),
+                false,
+                true,
+            ),
             field(
                 "company",
-                "EMPRESA (OPCIONAL)",
-                "Organización",
+                t("EMPRESA (OPCIONAL)", "COMPANY (OPTIONAL)"),
+                t("Organización", "Organization"),
                 false,
                 false,
             ),
@@ -193,29 +238,29 @@ fn modal_fields_for(kind: ItemKind) -> Vec<ModalInput> {
         ItemKind::SshKey => vec![
             field(
                 "public_key",
-                "CLAVE PÚBLICA",
+                t("CLAVE PÚBLICA", "PUBLIC KEY"),
                 "ssh-ed25519 AAAA…",
                 false,
                 true,
             ),
             field(
                 "private_key",
-                "CLAVE PRIVADA",
+                t("CLAVE PRIVADA", "PRIVATE KEY"),
                 concat!("-----BEGIN ", "OPENSSH PRIVATE KEY-----"),
                 true,
                 true,
             ),
             field(
                 "passphrase",
-                "FRASE DE PASO (OPCIONAL)",
-                "Passphrase de la clave",
+                t("FRASE DE PASO (OPCIONAL)", "PASSPHRASE (OPTIONAL)"),
+                t("Passphrase de la clave", "Key passphrase"),
                 true,
                 false,
             ),
             field(
                 "comment",
-                "COMENTARIO (OPCIONAL)",
-                "Fingerprint, host…",
+                t("COMENTARIO (OPCIONAL)", "COMMENT (OPTIONAL)"),
+                t("Fingerprint, host…", "Fingerprint, host…"),
                 false,
                 false,
             ),
@@ -398,7 +443,7 @@ impl ItemModal {
     pub(crate) fn to_draft(&self) -> Result<ItemDraft, String> {
         let title = self.title.trim();
         if title.is_empty() {
-            return Err("El título es obligatorio.".to_string());
+            return Err(t("El título es obligatorio.", "Title is required.").to_string());
         }
         let tags = self
             .tags
@@ -437,7 +482,10 @@ impl ItemModal {
                     Some(value) => {
                         let date = chrono::NaiveDate::parse_from_str(&value, "%Y-%m-%d").map_err(
                             |_| {
-                                "La fecha de caducidad debe tener el formato AAAA-MM-DD."
+                                t(
+                                    "La fecha de caducidad debe tener el formato AAAA-MM-DD.",
+                                    "The expiry date must use the YYYY-MM-DD format.",
+                                )
                                     .to_string()
                             },
                         )?;
@@ -548,7 +596,7 @@ pub(crate) fn password_strength(password: &str) -> Strength {
     if password.is_empty() {
         return Strength {
             score: 0,
-            label: "Sin contraseña",
+            label: t("Sin contraseña", "No password"),
             color: theme::FAINT,
         };
     }
@@ -581,10 +629,10 @@ pub(crate) fn password_strength(password: &str) -> Strength {
     }
     let score = score.min(4);
     let (label, color) = match score {
-        0 | 1 => ("Débil", theme::DANGER),
-        2 => ("Aceptable", theme::AMBER),
-        3 => ("Buena", theme::SKY),
-        _ => ("Excelente", theme::MINT),
+        0 | 1 => (t("Débil", "Weak"), theme::DANGER),
+        2 => (t("Aceptable", "Fair"), theme::AMBER),
+        3 => (t("Buena", "Good"), theme::SKY),
+        _ => (t("Excelente", "Excellent"), theme::MINT),
     };
     Strength {
         score,
@@ -603,7 +651,11 @@ pub(crate) fn friendly_error(error: &VaultError) -> String {
             "La contraseña maestra debe tener al menos 8 caracteres.".to_string()
         }
         VaultError::InvalidInput(message) => message.clone(),
-        VaultError::Io(err) => format!("No se pudo acceder al archivo de la bóveda: {err}"),
+        VaultError::Io(err) => t_fmt!(
+            "No se pudo acceder al archivo de la bóveda: {}",
+            "Could not access the vault file: {}",
+            err
+        ),
         other => other.to_string(),
     }
 }
@@ -638,6 +690,7 @@ pub struct AppView {
     pub(crate) agent_access_enabled: bool,
     pub(crate) clock_tick: u64,
     pub(crate) last_activity: std::time::Instant,
+    pub(crate) last_target: Option<(crate::typing::WindowTarget, std::time::Instant)>,
     _ipc_server: Option<av_ipc::transport::IpcServer>,
     next_ticket: u64,
 }
@@ -684,6 +737,7 @@ impl AppView {
             agent_access_enabled: true,
             clock_tick: 0,
             last_activity: std::time::Instant::now(),
+            last_target: None,
             _ipc_server: ipc_server,
             next_ticket: 0,
         };
@@ -874,7 +928,7 @@ impl AppView {
         let result = match self.session.as_mut() {
             Some(session) => session.delete_item(id).and_then(|_| session.save()),
             None => Err(VaultError::InvalidInput(
-                "la bóveda está bloqueada".to_string(),
+                t("la bóveda está bloqueada", "the vault is locked").to_string(),
             )),
         };
         match result {
@@ -883,7 +937,7 @@ impl AppView {
                     self.selected_item = None;
                 }
                 self.reveal_current = false;
-                self.show_toast("Elemento eliminado.", cx);
+                self.show_toast(t("Elemento eliminado.", "Item deleted."), cx);
             }
             Err(err) => self.show_toast(friendly_error(&err), cx),
         }
@@ -921,20 +975,30 @@ impl AppView {
         match self.screen {
             Screen::Onboarding => {
                 if self.password.chars().count() < 8 {
-                    self.error =
-                        Some("La contraseña maestra debe tener al menos 8 caracteres.".to_string());
+                    self.error = Some(
+                        t(
+                            "La contraseña maestra debe tener al menos 8 caracteres.",
+                            "The master password must be at least 8 characters long.",
+                        )
+                        .to_string(),
+                    );
                     cx.notify();
                     return;
                 }
                 if self.password != self.confirm_password {
-                    self.error = Some("Las contraseñas no coinciden.".to_string());
+                    self.error = Some(
+                        t("Las contraseñas no coinciden.", "Passwords do not match.").to_string(),
+                    );
                     cx.notify();
                     return;
                 }
                 if password_strength(&self.password).score < STRENGTH_MIN_SCORE {
                     self.error = Some(
-                        "Elige una contraseña maestra más fuerte: mezcla mayúsculas, números y símbolos."
-                            .to_string(),
+                        t(
+                            "Elige una contraseña maestra más fuerte: mezcla mayúsculas, números y símbolos.",
+                            "Choose a stronger master password: mix uppercase, numbers and symbols.",
+                        )
+                        .to_string(),
                     );
                     cx.notify();
                     return;
@@ -966,7 +1030,13 @@ impl AppView {
             }
             Screen::Locked => {
                 if self.password.is_empty() {
-                    self.error = Some("Introduce tu contraseña maestra.".to_string());
+                    self.error = Some(
+                        t(
+                            "Introduce tu contraseña maestra.",
+                            "Enter your master password.",
+                        )
+                        .to_string(),
+                    );
                     cx.notify();
                     return;
                 }
@@ -1014,10 +1084,20 @@ impl AppView {
         self.confirm_delete = None;
         self.generator = None;
         self.change_password = None;
+        self.last_target = None;
         self.grants.clear();
         self.session = Some(session);
         self.screen = Screen::Unlocked;
         self.last_activity = std::time::Instant::now();
+    }
+
+    pub(crate) fn toggle_locale(&mut self, cx: &mut Context<Self>) {
+        let next = match locale() {
+            Locale::Es => Locale::En,
+            Locale::En => Locale::Es,
+        };
+        set_locale(next);
+        cx.notify();
     }
 
     pub(crate) fn lock_vault(&mut self, cx: &mut Context<Self>) {
@@ -1080,7 +1160,7 @@ impl AppView {
                 }
             },
             None => Err(VaultError::InvalidInput(
-                "la bóveda está bloqueada".to_string(),
+                t("la bóveda está bloqueada", "the vault is locked").to_string(),
             )),
         };
 
@@ -1094,8 +1174,8 @@ impl AppView {
                 self.reveal_current = false;
                 self.show_toast(
                     match purpose {
-                        ModalPurpose::Create => "Elemento guardado.",
-                        ModalPurpose::Edit(_) => "Cambios guardados.",
+                        ModalPurpose::Create => t("Elemento guardado.", "Item saved."),
+                        ModalPurpose::Edit(_) => t("Cambios guardados.", "Changes saved."),
                     },
                     cx,
                 );
@@ -1112,26 +1192,26 @@ impl AppView {
     #[cfg(target_os = "windows")]
     fn titlebar_context(&self) -> String {
         if self.confirm_delete.is_some() {
-            return "Eliminar elemento".to_string();
+            return t("Eliminar elemento", "Delete item").to_string();
         }
         if !self.pending_approvals.is_empty() {
-            return "Solicitud de agente".to_string();
+            return t("Solicitud de agente", "Agent request").to_string();
         }
         if self.change_password.is_some() {
-            return "Cambiar contraseña".to_string();
+            return t("Cambiar contraseña", "Change password").to_string();
         }
         if let Some(modal) = self.modal.as_ref() {
             return match modal.purpose {
-                ModalPurpose::Create => "Nuevo acceso".to_string(),
-                ModalPurpose::Edit(_) => "Editar acceso".to_string(),
+                ModalPurpose::Create => t("Nuevo acceso", "New login").to_string(),
+                ModalPurpose::Edit(_) => t("Editar acceso", "Edit login").to_string(),
             };
         }
         if self.command_palette.is_some() {
-            return "Comandos".to_string();
+            return t("Comandos", "Commands").to_string();
         }
         match self.screen {
-            Screen::Onboarding => "Nueva bóveda".to_string(),
-            Screen::Locked => "Bloqueada".to_string(),
+            Screen::Onboarding => t("Nueva bóveda", "New vault").to_string(),
+            Screen::Locked => t("Bloqueada", "Locked").to_string(),
             Screen::Unlocked => self.selected_filter.title().to_string(),
         }
     }
@@ -1266,36 +1346,42 @@ impl AppView {
 
         let commands: [(&str, &str, &'static str, u32, PaletteAction); 9] = [
             (
-                "Nuevo acceso",
-                "Crear un acceso nuevo",
+                t("Nuevo acceso", "New login"),
+                t("Crear un acceso nuevo", "Create a new login"),
                 "icons/plus.svg",
                 theme::MINT,
                 PaletteAction::NewLogin,
             ),
             (
-                "Ver resumen",
-                "Vista general y acceso de agentes",
+                t("Ver resumen", "View overview"),
+                t(
+                    "Vista general y acceso de agentes",
+                    "General overview and agent access",
+                ),
                 "icons/shield.svg",
                 theme::MINT,
                 PaletteAction::ShowOverview,
             ),
             (
-                "Ver todos los elementos",
-                "Mostrar la lista completa",
+                t("Ver todos los elementos", "View all items"),
+                t("Mostrar la lista completa", "Show the full list"),
                 "icons/grid.svg",
                 theme::SKY,
                 PaletteAction::ShowAll,
             ),
             (
-                "Ver favoritos",
-                "Elementos marcados con estrella",
+                t("Ver favoritos", "View favorites"),
+                t("Elementos marcados con estrella", "Starred items"),
                 "icons/star.svg",
                 theme::AMBER,
                 PaletteAction::ShowFavorites,
             ),
             (
-                "Actividad de agentes",
-                "Permisos temporales e historial",
+                t("Actividad de agentes", "Agent activity"),
+                t(
+                    "Permisos temporales e historial",
+                    "Temporary permissions and history",
+                ),
                 "icons/spark.svg",
                 theme::VIOLET,
                 PaletteAction::ShowAgents,
@@ -1308,22 +1394,28 @@ impl AppView {
                 PaletteAction::OpenGenerator,
             ),
             (
-                "Cambiar contraseña maestra",
-                "Volver a envolver la clave de la bóveda",
+                t("Cambiar contraseña maestra", "Change master password"),
+                t(
+                    "Volver a envolver la clave de la bóveda",
+                    "Re-wrap the vault key",
+                ),
                 "icons/shield.svg",
                 theme::MINT,
                 PaletteAction::ChangePassword,
             ),
             (
-                "Copiar configuración MCP",
-                "JSON para tu cliente de agentes",
+                t("Copiar configuración MCP", "Copy MCP configuration"),
+                t(
+                    "JSON para tu cliente de agentes",
+                    "JSON for your agent client",
+                ),
                 "icons/spark.svg",
                 theme::VIOLET,
                 PaletteAction::CopyMcpConfig,
             ),
             (
-                "Bloquear bóveda",
-                "Cerrar la sesión",
+                t("Bloquear bóveda", "Lock vault"),
+                t("Cerrar la sesión", "Close the session"),
                 "icons/log-out.svg",
                 theme::DANGER,
                 PaletteAction::Lock,
@@ -1418,7 +1510,7 @@ impl AppView {
         self.next_ticket += 1;
         let ticket = self.next_ticket;
         self.toast = Some(Toast {
-            message: "Configuración MCP copiada.".to_string(),
+            message: t("Configuración MCP copiada.", "MCP configuration copied.").to_string(),
             ticket,
         });
         cx.spawn(async move |this, cx| {
@@ -1470,9 +1562,13 @@ impl AppView {
         let ticket = self.next_ticket;
         self.toast = Some(Toast {
             message: if sensitive {
-                "Secreto copiado · se borrará en 20 s".to_string()
+                t(
+                    "Secreto copiado · se borrará en 20 s",
+                    "Secret copied · cleared in 20 s",
+                )
+                .to_string()
             } else {
-                "Copiado".to_string()
+                t("Copiado", "Copied").to_string()
             },
             ticket,
         });
@@ -1517,7 +1613,8 @@ impl AppView {
         self.last_activity = std::time::Instant::now();
         let keystroke = &event.keystroke;
         let key = keystroke.key.as_str();
-        if self.handle_approval_key(key, cx) {
+        let secondary = keystroke.modifiers.control || keystroke.modifiers.platform;
+        if self.handle_approval_key(key, secondary, cx) {
             return;
         }
         if self.confirm_delete.is_some() {
@@ -1543,8 +1640,7 @@ impl AppView {
             }
             return;
         }
-        let secondary = keystroke.modifiers.control || keystroke.modifiers.platform;
-
+        let _ = window;
         // Global shortcuts.
         if key == "escape" {
             if self.modal.is_some() {

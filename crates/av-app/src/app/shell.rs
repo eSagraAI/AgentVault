@@ -1,7 +1,10 @@
 use std::time::Duration;
 
 use super::{AppView, Field, Filter, components};
-use crate::theme;
+use crate::{
+    i18n::{locale, t},
+    t_fmt, theme,
+};
 use av_core::{Item, ItemData, ItemKind, ItemSummary, VaultStats};
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, Div, MouseButton, SharedString, div,
@@ -151,7 +154,7 @@ impl AppView {
                                 self.session
                                     .as_ref()
                                     .map(|session| session.name().to_string())
-                                    .unwrap_or_else(|| "Bóveda".to_string()),
+                                    .unwrap_or_else(|| t("Bóveda", "Vault").to_string()),
                             ),
                     ),
             )
@@ -159,7 +162,7 @@ impl AppView {
                 div()
                     .mt(px(22.0))
                     .px(px(8.0))
-                    .child(components::section_label("BÓVEDA")),
+                    .child(components::section_label(t("BÓVEDA", "VAULT"))),
             )
             .child(
                 div()
@@ -170,7 +173,7 @@ impl AppView {
                     .child(self.nav_item(
                         "nav-overview",
                         "icons/shield.svg",
-                        "Resumen",
+                        t("Resumen", "Overview"),
                         None,
                         Filter::Overview,
                         theme::MINT,
@@ -179,7 +182,7 @@ impl AppView {
                     .child(self.nav_item(
                         "nav-all",
                         "icons/grid.svg",
-                        "Todos",
+                        t("Todos", "All"),
                         Some(stats.total_items),
                         Filter::All,
                         theme::SKY,
@@ -188,7 +191,7 @@ impl AppView {
                     .child(self.nav_item(
                         "nav-favorites",
                         "icons/star.svg",
-                        "Favoritos",
+                        t("Favoritos", "Favorites"),
                         Some(stats.favorites),
                         Filter::Favorites,
                         theme::AMBER,
@@ -197,7 +200,7 @@ impl AppView {
                     .child(self.nav_item(
                         "nav-agents",
                         "icons/spark.svg",
-                        "Agentes",
+                        t("Agentes", "Agents"),
                         None,
                         Filter::Agents,
                         theme::VIOLET,
@@ -208,7 +211,7 @@ impl AppView {
                 div()
                     .mt(px(18.0))
                     .px(px(8.0))
-                    .child(components::section_label("CATEGORÍAS")),
+                    .child(components::section_label(t("CATEGORÍAS", "CATEGORIES"))),
             )
             .child(div().mt(px(8.0)).flex().flex_col().gap(px(3.0)).children(
                 ItemKind::all().iter().map(|kind| {
@@ -227,7 +230,7 @@ impl AppView {
                 div()
                     .mt(px(18.0))
                     .px(px(8.0))
-                    .child(components::section_label("HERRAMIENTAS")),
+                    .child(components::section_label(t("HERRAMIENTAS", "TOOLS"))),
             )
             .child(
                 div()
@@ -257,7 +260,7 @@ impl AppView {
                                     .text_size(px(13.0))
                                     .font_weight(theme::WEIGHT_MEDIUM)
                                     .text_color(rgb(theme::TEXT_SOFT))
-                                    .child("Generador"),
+                                    .child(t("Generador", "Generator")),
                             ),
                     )
                     .child(
@@ -286,7 +289,49 @@ impl AppView {
                                     .text_size(px(13.0))
                                     .font_weight(theme::WEIGHT_MEDIUM)
                                     .text_color(rgb(theme::TEXT_SOFT))
-                                    .child("Ajustes"),
+                                    .child(t("Ajustes", "Settings")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("nav-language")
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .h(px(37.0))
+                            .px(px(10.0))
+                            .rounded(px(11.0))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.045)))
+                            .active(|style| style.opacity(0.78))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_locale(cx)))
+                            .child(
+                                div()
+                                    .size(px(17.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(px(5.0))
+                                    .border_1()
+                                    .border_color(theme::alpha(0xFFFFFF, 0.14))
+                                    .text_size(px(8.5))
+                                    .font_weight(theme::WEIGHT_SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT_SOFT))
+                                    .child(locale().code().to_uppercase()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(13.0))
+                                    .font_weight(theme::WEIGHT_MEDIUM)
+                                    .text_color(rgb(theme::TEXT_SOFT))
+                                    .child(t("Idioma", "Language")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .text_color(rgb(theme::FAINT))
+                                    .child(locale().label()),
                             ),
                     ),
             )
@@ -318,7 +363,7 @@ impl AppView {
                             .text_size(px(13.0))
                             .font_weight(theme::WEIGHT_MEDIUM)
                             .text_color(rgb(theme::TEXT_SOFT))
-                            .child("Bloquear bóveda"),
+                            .child(t("Bloquear bóveda", "Lock vault")),
                     )
                     .child(
                         div()
@@ -383,6 +428,26 @@ impl AppView {
                         this.open_generator(window, cx);
                     }))
                     .child(components::icon("icons/key.svg", 18.0, rgb(theme::MINT))),
+            )
+            .child(
+                div()
+                    .id("rail-language")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(42.0))
+                    .rounded(px(12.0))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.07)))
+                    .active(|style| style.opacity(0.78))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_locale(cx)))
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .font_weight(theme::WEIGHT_SEMIBOLD)
+                            .text_color(rgb(theme::TEXT_SOFT))
+                            .child(locale().code().to_uppercase()),
+                    ),
             )
             .child(
                 div()
@@ -615,9 +680,9 @@ impl AppView {
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .child(if compact {
-                    "Buscar…"
+                    t("Buscar…", "Search…")
                 } else {
-                    "Buscar en la bóveda…"
+                    t("Buscar en la bóveda…", "Search the vault…")
                 })
                 .into_any_element()
         } else {
@@ -725,7 +790,7 @@ impl AppView {
                         .text_size(px(12.0))
                         .font_weight(theme::WEIGHT_SEMIBOLD)
                         .text_color(rgb(theme::TEXT_SOFT))
-                        .child("Agentes"),
+                        .child(t("Agentes", "Agents")),
                 )
             })
             .child(div().size(px(5.0)).rounded_full().bg(rgb(theme::MINT)));
@@ -752,7 +817,9 @@ impl AppView {
                 this.open_add_modal(window, cx);
             }))
             .child(components::icon("icons/plus.svg", 15.0, rgb(theme::INK)))
-            .when(!narrow, |element| element.child("Nuevo acceso"));
+            .when(!narrow, |element| {
+                element.child(t("Nuevo acceso", "New login"))
+            });
 
         let controls = div()
             .flex()
@@ -811,7 +878,7 @@ impl AppView {
                             .text_size(px(28.0))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
                             .text_color(rgb(theme::TEXT))
-                            .child("Tu bóveda está lista"),
+                            .child(t("Tu bóveda está lista", "Your vault is ready")),
                     )
                     .child(
                         div()
@@ -821,13 +888,16 @@ impl AppView {
                             .line_height(px(22.0))
                             .text_color(rgb(theme::TEXT_SOFT))
                             .child(
-                                "Guarda tu primer acceso. Tus agentes solo verán lo que tú autorices.",
+                                t(
+                                    "Guarda tu primer acceso. Tus agentes solo verán lo que tú autorices.",
+                                    "Save your first login. Your agents will only see what you allow.",
+                                ),
                             ),
                     )
                     .child(
                         div().w(px(260.0)).mt(px(6.0)).child(components::primary_button(
                             "empty-create-first",
-                            "Crear primer acceso",
+                            t("Crear primer acceso", "Create first login"),
                             Some("icons/plus.svg"),
                             true,
                             false,
@@ -876,9 +946,9 @@ impl AppView {
                         .font_weight(theme::WEIGHT_SEMIBOLD)
                         .text_color(rgb(theme::TEXT))
                         .child(if self.search_query.is_empty() {
-                            "Nada por aquí todavía"
+                            t("Nada por aquí todavía", "Nothing here yet")
                         } else {
-                            "Sin resultados"
+                            t("Sin resultados", "No results")
                         }),
                 )
                 .child(
@@ -888,9 +958,15 @@ impl AppView {
                         .text_align(gpui::TextAlign::Center)
                         .text_color(rgb(theme::MUTED))
                         .child(if self.search_query.is_empty() {
-                            "No hay elementos en esta categoría."
+                            t(
+                                "No hay elementos en esta categoría.",
+                                "There are no items in this category.",
+                            )
                         } else {
-                            "Prueba con otro término o cambia de categoría."
+                            t(
+                                "Prueba con otro término o cambia de categoría.",
+                                "Try another term or change category.",
+                            )
                         }),
                 )
                 .into_any_element()
@@ -947,12 +1023,14 @@ impl AppView {
                     div()
                         .text_size(px(11.5))
                         .text_color(rgb(theme::FAINT))
-                        .child(format!(
-                            "{active_count} {}",
+                        .child(t_fmt!(
+                            "{} {}",
+                            "{} {}",
+                            active_count,
                             if active_count == 1 {
-                                "elemento"
+                                t("elemento", "item")
                             } else {
-                                "elementos"
+                                t("elementos", "items")
                             }
                         )),
                 ),
@@ -1043,13 +1121,16 @@ impl AppView {
                     .text_size(px(15.0))
                     .font_weight(theme::WEIGHT_SEMIBOLD)
                     .text_color(rgb(theme::TEXT_SOFT))
-                    .child("Selecciona un elemento"),
+                    .child(t("Selecciona un elemento", "Select an item")),
             )
             .child(
                 div()
                     .text_size(px(12.5))
                     .text_color(rgb(theme::MUTED))
-                    .child("Elige un acceso de la lista para ver sus campos cifrados."),
+                    .child(t(
+                        "Elige un acceso de la lista para ver sus campos cifrados.",
+                        "Choose a login from the list to view its encrypted fields.",
+                    )),
             )
             .into_any_element()
     }
@@ -1066,7 +1147,7 @@ impl AppView {
         match &item.data {
             ItemData::Login(login) => {
                 rows.push(detail_row(
-                    "USUARIO",
+                    t("USUARIO", "USERNAME"),
                     &login.username,
                     false,
                     reveal,
@@ -1076,7 +1157,7 @@ impl AppView {
                     cx,
                 ));
                 rows.push(detail_row(
-                    "CONTRASEÑA",
+                    t("CONTRASEÑA", "PASSWORD"),
                     login.password.expose(),
                     true,
                     reveal,
@@ -1099,7 +1180,7 @@ impl AppView {
                 }
                 if let Some(totp) = &login.totp_secret {
                     rows.push(detail_row(
-                        "SECRETO TOTP",
+                        t("SECRETO TOTP", "TOTP SECRET"),
                         totp.expose(),
                         true,
                         reveal,
@@ -1114,7 +1195,7 @@ impl AppView {
                         av_core::TotpConfig::default(),
                     ) {
                         extra_sections.push(detail_section(
-                            "CÓDIGO TOTP",
+                            t("CÓDIGO TOTP", "TOTP CODE"),
                             vec![totp_row(&code, item_id, cx)],
                         ));
                     }
@@ -1122,7 +1203,7 @@ impl AppView {
             }
             ItemData::ApiKey(api_key) => {
                 rows.push(detail_row(
-                    "PROVEEDOR",
+                    t("PROVEEDOR", "PROVIDER"),
                     &api_key.provider,
                     false,
                     reveal,
@@ -1132,7 +1213,7 @@ impl AppView {
                     cx,
                 ));
                 rows.push(detail_row(
-                    "CLAVE",
+                    t("CLAVE", "KEY"),
                     api_key.key.expose(),
                     true,
                     reveal,
@@ -1155,7 +1236,7 @@ impl AppView {
                 }
                 if let Some(expires_at) = &api_key.expires_at {
                     rows.push(detail_row(
-                        "CADUCA",
+                        t("CADUCA", "EXPIRES"),
                         &expires_at.format("%Y-%m-%d %H:%M UTC").to_string(),
                         false,
                         reveal,
@@ -1168,7 +1249,7 @@ impl AppView {
             }
             ItemData::SecureNote(note) => {
                 rows.push(detail_row(
-                    "CONTENIDO",
+                    t("CONTENIDO", "CONTENT"),
                     note.body.expose(),
                     true,
                     reveal,
@@ -1180,7 +1261,7 @@ impl AppView {
             }
             ItemData::CreditCard(card) => {
                 rows.push(detail_row(
-                    "TITULAR",
+                    t("TITULAR", "CARDHOLDER"),
                     &card.cardholder,
                     false,
                     reveal,
@@ -1190,7 +1271,7 @@ impl AppView {
                     cx,
                 ));
                 rows.push(detail_row(
-                    "NÚMERO",
+                    t("NÚMERO", "NUMBER"),
                     card.number.expose(),
                     true,
                     reveal,
@@ -1200,7 +1281,7 @@ impl AppView {
                     cx,
                 ));
                 rows.push(detail_row(
-                    "CADUCIDAD",
+                    t("CADUCIDAD", "EXPIRY"),
                     &card.expiry,
                     false,
                     reveal,
@@ -1221,7 +1302,7 @@ impl AppView {
                 ));
                 if let Some(issuer) = &card.issuer {
                     rows.push(detail_row(
-                        "EMISOR",
+                        t("EMISOR", "ISSUER"),
                         issuer,
                         false,
                         reveal,
@@ -1234,7 +1315,7 @@ impl AppView {
             }
             ItemData::Identity(identity) => {
                 rows.push(detail_row(
-                    "NOMBRE COMPLETO",
+                    t("NOMBRE COMPLETO", "FULL NAME"),
                     &identity.full_name,
                     false,
                     reveal,
@@ -1254,7 +1335,7 @@ impl AppView {
                     cx,
                 ));
                 rows.push(detail_row(
-                    "TELÉFONO",
+                    t("TELÉFONO", "PHONE"),
                     &identity.phone,
                     false,
                     reveal,
@@ -1264,7 +1345,7 @@ impl AppView {
                     cx,
                 ));
                 rows.push(detail_row(
-                    "DIRECCIÓN",
+                    t("DIRECCIÓN", "ADDRESS"),
                     &identity.address,
                     false,
                     reveal,
@@ -1275,7 +1356,7 @@ impl AppView {
                 ));
                 if let Some(company) = &identity.company {
                     rows.push(detail_row(
-                        "EMPRESA",
+                        t("EMPRESA", "COMPANY"),
                         company,
                         false,
                         reveal,
@@ -1289,7 +1370,7 @@ impl AppView {
             ItemData::SshKey(key) => {
                 if let Some(comment) = &key.comment {
                     rows.push(detail_row(
-                        "COMENTARIO",
+                        t("COMENTARIO", "COMMENT"),
                         comment,
                         false,
                         reveal,
@@ -1300,7 +1381,7 @@ impl AppView {
                     ));
                 }
                 rows.push(detail_row(
-                    "CLAVE PÚBLICA",
+                    t("CLAVE PÚBLICA", "PUBLIC KEY"),
                     &key.public_key,
                     false,
                     reveal,
@@ -1310,7 +1391,7 @@ impl AppView {
                     cx,
                 ));
                 rows.push(detail_row(
-                    "CLAVE PRIVADA",
+                    t("CLAVE PRIVADA", "PRIVATE KEY"),
                     key.private_key.expose(),
                     true,
                     reveal,
@@ -1321,7 +1402,7 @@ impl AppView {
                 ));
                 if let Some(passphrase) = &key.passphrase {
                     rows.push(detail_row(
-                        "FRASE DE PASO",
+                        t("FRASE DE PASO", "PASSPHRASE"),
                         passphrase.expose(),
                         true,
                         reveal,
@@ -1339,9 +1420,9 @@ impl AppView {
             None => theme::kind_label(kind).to_string(),
         };
         let reveal_label = if reveal {
-            "Ocultar secretos"
+            t("Ocultar secretos", "Hide secrets")
         } else {
-            "Mostrar secretos"
+            t("Mostrar secretos", "Show secrets")
         };
         let reveal_icon = if reveal {
             "icons/eye-off.svg"
@@ -1515,9 +1596,9 @@ impl AppView {
         detail = detail
             .child(detail_section(
                 if matches!(kind, ItemKind::SecureNote) {
-                    "CONTENIDO"
+                    t("CONTENIDO", "CONTENT")
                 } else {
-                    "CREDENCIALES"
+                    t("CREDENCIALES", "CREDENTIALS")
                 },
                 rows,
             ))
@@ -1526,9 +1607,9 @@ impl AppView {
             })
             .child(if let Some(notes) = &item.notes {
                 detail_section(
-                    "NOTAS",
+                    t("NOTAS", "NOTES"),
                     vec![detail_row(
-                        "NOTA",
+                        t("NOTA", "NOTE"),
                         notes.expose(),
                         true,
                         reveal,
@@ -1556,9 +1637,10 @@ impl AppView {
                         div()
                             .text_size(px(11.0))
                             .text_color(rgb(theme::FAINT))
-                            .child(
+                            .child(t(
                                 "Cifrado con XChaCha20-Poly1305 · el portapapeles se limpia a los 20 s.",
-                            ),
+                                "Encrypted with XChaCha20-Poly1305 · the clipboard clears after 20 s.",
+                            )),
                     ),
             );
 
@@ -1593,8 +1675,9 @@ fn totp_row(code: &av_core::TotpCode, item_id: uuid::Uuid, cx: &mut Context<AppV
                         .text_size(px(10.5))
                         .font_weight(theme::WEIGHT_SEMIBOLD)
                         .text_color(rgb(theme::FAINT))
-                        .child(format!(
+                        .child(t_fmt!(
                             "CÓDIGO ACTUAL · caduca en {} s",
+                            "CURRENT CODE · expires in {} s",
                             code.seconds_remaining
                         )),
                 )

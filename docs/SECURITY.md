@@ -102,19 +102,24 @@
 - Handshake `Hello` con versión de protocolo, nombre de cliente y PID; versión incorrecta → cierre.
 - Scopes: `vault_status`, `vault_search` (metadatos y agregados), `secret_use` (copia/inserción), `vault_write` (reservado). Política por defecto: solo `vault_status` + `vault_search`.
 - `get_item` devuelve `ItemDetail` con todos los campos secretos en `value: null` y `notes: null`.
-- `use_secret { id, field, reason? }` (decisión de diseño: los agentes nunca reciben secretos):
+- `use_secret { id, field, reason?, action? }` (decisión de diseño: los agentes nunca reciben secretos):
   1. La app valida bóveda desbloqueada y campo usable (`totp` calcula el código actual; el seed `totp_secret` está prohibido).
-  2. Sin grant activo, encola una solicitud y muestra modal con agente, elemento, campo, motivo y TTL (60 s).
-  3. El usuario permite o deniega. Denegar o caducar falla cerrado.
-  4. Al permitir, la app copia el valor al portapapeles con borrado a los 20 s y responde `SecretUsed { id, field, action, clipboard_clear_seconds }`; el valor no se serializa.
-  5. Se crea un grant temporal por cliente + elemento + `secret_use`; se revoca al bloquear, caducar, revocar desde **Actividad de agentes** o desactivar el acceso de agentes.
+  2. Para `action=type` (por defecto) captura la ventana externa enfocada y muestra su título en el modal. Si no hay ventana destino válida, falla con `no_target_window`.
+  3. Sin grant activo, encola una solicitud y muestra modal con agente, elemento, campo, acción, motivo, ventana destino y TTL (60 s).
+  4. El usuario permite (una vez) o deniega. Denegar o caducar falla cerrado.
+  5. Al permitir:
+     - `type`: AgentVault enfoca la ventana capturada, comprueba que es la ventana en primer plano e inyecta el valor con `SendInput` Unicode en Windows; no usa el portapapeles. El agente recibe `SecretUsed { id, field, action: "type", clipboard_clear_seconds: 0 }`.
+     - `clipboard`: copia el valor con borrado a los 20 s y responde `SecretUsed { action: "clipboard", clipboard_clear_seconds: 20 }`.
+     En ningún caso se serializa el valor en la respuesta IPC.
+  6. Solo si el usuario elige "Permitir 1 min" / `Ctrl+Enter` se crea un grant temporal acotado a cliente + elemento + campo + acción + ventana destino; se revoca al bloquear, caducar, revocar desde **Actividad de agentes** o desactivar el acceso de agentes.
 - Auditoría local en `vault.audit.jsonl`: timestamp, cliente, tool, item id, resultado (`pending`, `allowed`, `denied`, `expired`, `locked`, `error`); nunca valores secretos. El historial se muestra en la UI y se limita a 200 entradas en memoria.
 - El toggle global de **Actividad de agentes** desactiva todas las operaciones salvo estado/bloqueo/generación offline.
 
 ## 5. Portapapeles
 
-- `copy_value` copia el valor real aunque esté enmascarado (acción explícita del usuario o `use_secret` aprobado).
-- Secretos: toast "Secreto copiado · se borrará en 20 s"; a los 20 s se lee el portapapeles y solo se limpia si sigue conteniendo exactamente el valor copiado.
+- La ruta por defecto de `use_secret` es **inserción directa** (`action=type`): enfoca la ventana capturada, inyecta eventos Unicode con `SendInput` y no toca el portapapeles (Windows; macOS/Linux pendientes de backend).
+- El portapapeles solo se usa si el usuario aprueba explícitamente `action=clipboard` o pulsa copiar en la UI.
+- `copy_value` copia el valor real aunque esté enmascarado; secretos muestran toast "Secreto copiado · se borrará en 20 s"; a los 20 s se limpia el portapapeles solo si sigue conteniendo exactamente el valor copiado.
 - Limitación: si otra app leyó el portapapeles antes de la limpieza, no hay protección posible.
 - No se copia nada automáticamente sin acción del usuario o aprobación de agente.
 

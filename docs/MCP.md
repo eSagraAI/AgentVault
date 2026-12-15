@@ -23,7 +23,7 @@ Herramientas activas y verificadas:
 | `search_items` | puente | Busca por metadatos no secretos. | `query?`, `limit?` | `items[]` (`ItemSummary`), `count` |
 | `list_items` | puente | Lista metadatos (máx. 50). | `limit?` | `items[]`, `count` |
 | `get_item` | puente | Devuelve un elemento **siempre redactado**. | `id` | Metadatos + campos con `secret: true` y `value: null`; `notes: null` |
-| `use_secret` | puente + aprobación | Pide copiar un campo al portapapeles del usuario. El agente **no recibe el valor**. | `id`, `field`, `reason?` | `id`, `field`, `action`, `clipboard_clear_seconds`, `message` |
+| `use_secret` | puente + aprobación | Pide insertar directamente un campo en la última ventana externa enfocada (`action: "type"`, por defecto) o copiarlo al portapapeles (`action: "clipboard"`). El agente **no recibe el valor**. | `id`, `field`, `reason?`, `action?` | `id`, `field`, `action`, `clipboard_clear_seconds`, `message` |
 | `vault_health` | puente | Agregados de salud local. | `{}` | `total_logins`, `weak`, `reused`, `old`, `missing_totp`, `score` |
 
 Campos admitidos por `use_secret`: `password`, `totp`, `key`, `body`, `number`, `cvv`, `private_key`, `passphrase`, `notes`. El seed TOTP (`totp_secret`) nunca es usable por agentes; solo se puede pedir el código actual con `field: "totp"`.
@@ -82,21 +82,25 @@ Scopes en `av-ipc`:
 | `secret_use` | Pedir que la app copie/inserte un secreto sin devolverlo al agente. | **Requiere aprobación** |
 | `vault_write` | Crear/editar/eliminar elementos. | **Requiere aprobación** (reservado) |
 
-Flujo de `use_secret`:
+Flujo de `use_secret` (`action=type` por defecto; `action=clipboard` como alternativa explícita):
 
-1. El agente llama a `use_secret { id, field, reason? }`.
+1. El agente llama a `use_secret { id, field, reason?, action? }`.
 2. `av-mcp` conecta al endpoint local, envía `Hello` y `UseSecret`.
-3. La app comprueba que la bóveda está desbloqueada, que el campo existe y que es utilizable por agentes.
-4. Sin grant activo para `(cliente, elemento, secret_use)`, la app encola una solicitud y muestra un modal con: agente, elemento, campo, motivo y TTL (60 s por defecto).
+3. La app comprueba bóveda desbloqueada, campo usable y, para `type`, la ventana externa enfocada (en Windows se captura con `GetForegroundWindow` y se muestra su título en el modal). Sin ventana destino válida se devuelve `no_target_window`.
+4. Sin grant activo para `(cliente, elemento, campo, acción, ventana)`, la app encola una solicitud y muestra un modal con agente, elemento, campo, acción, motivo, ventana destino y TTL (60 s).
 5. Si el usuario **deniega** o caduca, la respuesta es un error y el agente no obtiene nada.
-6. Si el usuario **permite**, la app copia el valor al portapapeles del sistema, programa su borrado a los 20 s y responde `SecretUsed { id, field, action: "clipboard", clipboard_clear_seconds: 20 }`. El valor nunca se serializa en la respuesta IPC.
-7. Se crea un grant temporal de 60 s para ese cliente + elemento + scope. Al bloquear la bóveda, caducar o revocar permisos en **Actividad de agentes**, el grant deja de ser válido.
+6. Si el usuario **permite**:
+   - `type`: la app enfoca la ventana destino, verifica que quedó en primer plano e inyecta el valor con `SendInput` (eventos Unicode; `\n` como Enter). El portapapeles no se toca. Responde `SecretUsed { id, field, action: "type", clipboard_clear_seconds: 0 }`.
+   - `clipboard`: copia el valor al portapapeles, programa su borrado a los 20 s y responde `SecretUsed { id, field, action: "clipboard", clipboard_clear_seconds: 20 }`.
+   El valor nunca se serializa en la respuesta IPC.
+7. En el modal, `Enter` / "Solo una vez" no crea grant; `Ctrl+Enter` / "Permitir 1 min" crea un grant temporal acotado a ese cliente + elemento + campo + acción + ventana destino. Al bloquear, caducar o revocar en **Actividad de agentes**, el grant deja de ser válido.
 8. Cada paso queda en el historial local (`pending`, `allowed`, `denied`, `expired`, `locked`, `error`) sin valores secretos.
 
 Reglas adicionales:
 
 - `get_item` nunca acepta un flag de revelado: no existe ruta IPC que devuelva secretos en `ItemDetail`.
-- La app copia el secreto con limpieza automática: si el portapapeles todavía contiene ese valor a los 20 s, se vacía.
+- En `action=type` no se usa el portapapeles en absoluto; en `action=clipboard` se limpia a los 20 s si sigue conteniendo el valor.
+- La inserción directa está implementada en Windows (`SendInput`, permiso de usuario normal). En macOS/Linux se devuelve un error claro hasta añadir sus backends; el usuario puede aprobar explícitamente `action=clipboard`.
 - No hay endpoint de red (ni TCP ni HTTP); solo pipe/socket local del usuario.
 - La master password nunca se pide, envía ni almacena en el servidor MCP.
 - La UI de escritorio sí permite al usuario ver sus propios secretos; esa ruta no pasa por IPC.

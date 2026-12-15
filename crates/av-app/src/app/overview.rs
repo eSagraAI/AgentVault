@@ -7,7 +7,7 @@ use gpui::{
 };
 
 use super::{AppView, Filter, components};
-use crate::theme;
+use crate::{i18n::t, t_fmt, theme};
 
 pub(crate) struct HealthSummary {
     pub(crate) logins: usize,
@@ -30,14 +30,14 @@ pub(crate) fn vault_health(session: &VaultSession) -> HealthSummary {
             weak: 0,
             reused: 0,
             score: 0,
-            label: "Sin accesos aún",
+            label: t("Sin accesos aún", "No logins yet"),
             color: theme::FAINT,
         };
     }
     let (label, color) = match report.score {
-        85..=100 => ("Excelente", theme::MINT),
-        65..=84 => ("Buena", theme::SKY),
-        _ => ("Mejorable", theme::AMBER),
+        85..=100 => (t("Excelente", "Excellent"), theme::MINT),
+        65..=84 => (t("Buena", "Good"), theme::SKY),
+        _ => (t("Mejorable", "Needs work"), theme::AMBER),
     };
     HealthSummary {
         logins: report.total_logins,
@@ -76,24 +76,29 @@ impl AppView {
         let health_hint = if health.logins == 0 {
             "Añade accesos para medirla".to_string()
         } else if health.weak == 0 && health.reused == 0 {
-            format!("{} · todo en orden", health.label)
+            t_fmt!("{} · todo en orden", "{} · all clear", health.label)
         } else {
-            format!("{} débiles · {} reutilizadas", health.weak, health.reused)
+            t_fmt!(
+                "{} débiles · {} reutilizadas",
+                "{} weak · {} reused",
+                health.weak,
+                health.reused
+            )
         };
 
         let stat_cards = [
             stat_card(
                 "icons/grid.svg",
                 theme::MINT,
-                "ELEMENTOS",
+                t("ELEMENTOS", "ITEMS"),
                 stats.total_items.to_string(),
                 &format!(
                     "{} {}",
                     stats.favorites,
                     if stats.favorites == 1 {
-                        "favorito"
+                        t("favorito", "favorite")
                     } else {
-                        "favoritos"
+                        t("favoritos", "favorites")
                     }
                 ),
                 None,
@@ -101,23 +106,23 @@ impl AppView {
             stat_card(
                 "icons/star.svg",
                 theme::AMBER,
-                "FAVORITOS",
+                t("FAVORITOS", "FAVORITES"),
                 stats.favorites.to_string(),
-                "Marcados con estrella",
+                t("Marcados con estrella", "Starred items"),
                 None,
             ),
             stat_card(
                 "icons/shield.svg",
                 theme::SKY,
-                "CATEGORÍAS",
+                t("CATEGORÍAS", "CATEGORIES"),
                 format!("{active_categories}/6"),
-                "Tipos con contenido",
+                t("Tipos con contenido", "Kinds in use"),
                 Some(active_categories as f32 / 6.0),
             ),
             stat_card(
                 "icons/activity.svg",
                 health.color,
-                "SALUD",
+                t("SALUD", "HEALTH"),
                 health_value,
                 &health_hint,
                 (health.logins > 0).then_some(health.score as f32 / 100.0),
@@ -181,7 +186,7 @@ impl AppView {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(components::section_label("RECIENTES"))
+                    .child(components::section_label(t("RECIENTES", "RECENT")))
                     .child(
                         div()
                             .id("overview-view-all")
@@ -199,7 +204,7 @@ impl AppView {
                                     .text_size(px(11.5))
                                     .font_weight(theme::WEIGHT_SEMIBOLD)
                                     .text_color(rgb(theme::MINT))
-                                    .child("Ver todos"),
+                                    .child(t("Ver todos", "View all")),
                             )
                             .child(components::icon(
                                 "icons/chevron-right.svg",
@@ -239,7 +244,7 @@ impl AppView {
                                     .text_size(px(10.5))
                                     .font_weight(theme::WEIGHT_SEMIBOLD)
                                     .text_color(rgb(theme::MINT))
-                                    .child("RESUMEN"),
+                                    .child(t("RESUMEN", "OVERVIEW")),
                             )
                             .child(
                                 div()
@@ -252,7 +257,10 @@ impl AppView {
                                 div()
                                     .text_size(px(13.0))
                                     .text_color(rgb(theme::TEXT_SOFT))
-                                    .child("Actividad reciente y acceso de tus agentes."),
+                                    .child(t(
+                                        "Actividad reciente y acceso de tus agentes.",
+                                        "Recent activity and your agents' access.",
+                                    )),
                             ),
                     ),
             )
@@ -412,7 +420,7 @@ impl AppView {
                             .text_size(px(15.5))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
                             .text_color(rgb(theme::TEXT))
-                            .child("Acceso de agentes"),
+                            .child(t("Acceso de agentes", "Agent access")),
                     )
                     .child(
                         div()
@@ -441,7 +449,10 @@ impl AppView {
                     .line_height(px(17.5))
                     .text_color(rgb(theme::TEXT_SOFT))
                     .child(
-                        "Conecta tus agentes por MCP. Solo ven metadatos; nunca reciben secretos, solo pueden pedir que se copien o inserten con tu aprobación.",
+                        t(
+                            "Conecta tus agentes por MCP. Solo ven metadatos; nunca reciben secretos, solo pueden pedir que se copien o inserten con tu aprobación.",
+                            "Connect your agents over MCP. They only see metadata and never receive secrets; they can only ask for a secret to be copied or inserted with your approval.",
+                        ),
                     ),
             )
             .child(
@@ -456,14 +467,14 @@ impl AppView {
                     .border_color(theme::alpha(0xFFFFFF, 0.06))
                     .child(scope_row(
                         "icons/shield.svg",
-                        "Leer metadatos",
-                        "Permitido",
+                        t("Leer metadatos", "Read metadata"),
+                        t("Permitido", "Allowed"),
                         theme::MINT,
                     ))
                     .child(scope_row(
                         "icons/eye.svg",
-                        "Usar secretos en tu nombre",
-                        "Con aprobación",
+                        t("Usar secretos en tu nombre", "Use secrets on your behalf"),
+                        t("Con aprobación", "With approval"),
                         theme::AMBER,
                     )),
             )
@@ -477,7 +488,7 @@ impl AppView {
                             .text_size(px(9.5))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
                             .text_color(rgb(theme::FAINT))
-                            .child("HERRAMIENTAS"),
+                            .child(t("HERRAMIENTAS", "TOOLS")),
                     )
                     .child(
                         div()
@@ -495,7 +506,10 @@ impl AppView {
                             .text_size(px(10.0))
                             .line_height(px(14.5))
                             .text_color(rgb(theme::FAINT))
-                            .child("El puente local responde mientras la bóveda esté desbloqueada."),
+                            .child(t(
+                                "El puente local responde mientras la bóveda esté desbloqueada.",
+                                "The local bridge responds while the vault is unlocked.",
+                            )),
                     ),
             )
             .child(
@@ -529,7 +543,10 @@ impl AppView {
                             .text_size(px(12.5))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
                             .text_color(rgb(theme::TEXT))
-                            .child("Copiar configuración MCP"),
+                            .child(t(
+                                "Copiar configuración MCP",
+                                "Copy MCP configuration",
+                            )),
                     ),
             )
             .into_any_element()
