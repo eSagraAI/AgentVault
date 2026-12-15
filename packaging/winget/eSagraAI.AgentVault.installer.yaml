@@ -10,7 +10,7 @@ UpgradeBehavior: install
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/eSagraAI/AgentVault/releases/download/v0.1.1/AgentVault-Setup-0.1.1.exe
-    InstallerSha256: 719179c18ba883545fa74b8e834fbd2b10525283aa0f4d5202b8b45d5d609d26
+    InstallerSha256: ebad08500f36557de1f0a1bb53ffa25433b4e8fc1c203dc587be309fca54bab8
     AppsAndFeaturesEntries:
       - DisplayName: AgentVault
         Publisher: AgentVault contributors
