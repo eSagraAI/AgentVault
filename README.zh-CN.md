@@ -3,11 +3,11 @@
 </div>
 
 <div align="center">
-  <a href="assets/video/agentvault-launch.mp4">
+  <a href="https://cdn.jsdelivr.net/gh/eSagraAI/AgentVault@main/assets/video/agentvault-launch.mp4">
     <img src="assets/video/agentvault-launch-poster.jpg" alt="AgentVault 发布影片（40 秒）" width="880">
   </a>
   <br>
-  <a href="assets/video/agentvault-launch.mp4"><strong>▶ 观看发布影片（40 秒）</strong></a>
+  <a href="https://cdn.jsdelivr.net/gh/eSagraAI/AgentVault@main/assets/video/agentvault-launch.mp4"><strong>▶ 观看发布影片（40 秒）</strong></a>
 </div>
 
 # AgentVault
