@@ -4,8 +4,9 @@ Remotion project for the AgentVault launch video. Everything on screen is React,
 
 - **Output:** `../assets/video/agentvault-launch.mp4`
 - **Poster:** `../assets/video/agentvault-launch-poster.jpg`
-- **Format:** 1920×1080, 30 fps, 40 s, H.264 + AAC stereo (CRF 23, x264 slow, under 10 MB GitHub preview limit)
+- **Format:** 1920×1080, 30 fps, 40 s, H.264 + AAC stereo (CRF 23, x264 slow, 7.86 MB)
 - **Language:** English only, no voice-over
+- **README playback:** GitHub's blob page does not preview MP4 videos at this size, so the root readmes link the poster and CTA to `https://cdn.jsdelivr.net/gh/eSagraAI/AgentVault@main/assets/video/agentvault-launch.mp4`, which serves the same committed asset with `video/mp4` and Range support for direct browser playback. The MP4 remains committed at `assets/video/agentvault-launch.mp4`.
 
 ## Storyboard and beat grid
 
