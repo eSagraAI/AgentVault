@@ -2,6 +2,7 @@
 
 mod app;
 mod assets;
+mod autofill;
 mod i18n;
 mod mcp_remote;
 mod site_icons;

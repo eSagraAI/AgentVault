@@ -1,6 +1,7 @@
 use crate::theme::MotionExt as _;
 mod agents;
 mod auth;
+mod autofill;
 mod components;
 mod generator;
 mod import;
@@ -587,6 +588,7 @@ pub(crate) enum PaletteAction {
     OpenGenerator,
     ChangePassword,
     CopyMcpConfig,
+    Autofill,
     OpenItem(uuid::Uuid),
 }
 
@@ -775,6 +777,7 @@ pub struct AppView {
     pub(crate) update_installing: bool,
     pub(crate) update_message: Option<String>,
     pub(crate) site_icons: crate::site_icons::SiteIconState,
+    pub(crate) autofill_picker: Option<autofill::AutofillPicker>,
 }
 
 impl AppView {
@@ -888,7 +891,9 @@ impl AppView {
             update_installing: false,
             update_message: None,
             site_icons: crate::site_icons::SiteIconState::default(),
+            autofill_picker: None,
         };
+        crate::autofill::start_global_hotkey();
 
         cx.spawn(async move |this, cx| {
             loop {
@@ -901,7 +906,8 @@ impl AppView {
                     }
                 }
                 let tray_actions = crate::tray::poll_events();
-                if (!events.is_empty() || !tray_actions.is_empty())
+                let hotkey_pressed = crate::autofill::poll_global_hotkey();
+                if (!events.is_empty() || !tray_actions.is_empty() || hotkey_pressed)
                     && this
                         .update(cx, |app, cx| {
                             for event in events {
@@ -909,6 +915,9 @@ impl AppView {
                             }
                             for action in tray_actions {
                                 app.handle_tray_action(action, cx);
+                            }
+                            if hotkey_pressed {
+                                app.handle_autofill_hotkey(cx);
                             }
                         })
                         .is_err()
@@ -1492,6 +1501,7 @@ impl AppView {
         self.trash_confirm = None;
         self.generator = None;
         self.change_password = None;
+        self.autofill_picker = None;
         self.last_target = None;
         self.grants.clear();
         self.session = Some(session);
@@ -1518,6 +1528,7 @@ impl AppView {
     pub(crate) fn lock_vault(&mut self, cx: &mut Context<Self>) {
         self.deny_all_pending_on_lock(cx);
         self.grants.clear();
+        self.autofill_picker = None;
         self.site_icons.generation = self.site_icons.generation.wrapping_add(1);
         self.site_icons.images.clear();
         self.site_icons.queue.clear();
@@ -1770,13 +1781,26 @@ impl AppView {
             }
         }
 
-        let commands: [(&str, &str, &'static str, u32, PaletteAction); 11] = [
+        let commands: [(&str, &str, &'static str, u32, PaletteAction); 12] = [
             (
                 t("Nuevo acceso", "New login"),
                 t("Crear un acceso nuevo", "Create a new login"),
                 "icons/plus.svg",
                 theme::mint(),
                 PaletteAction::NewLogin,
+            ),
+            (
+                t(
+                    "Autocompletar en la última ventana",
+                    "Autofill into last window",
+                ),
+                t(
+                    "Elegir un login e insertarlo sin portapapeles",
+                    "Pick a login and insert it without the clipboard",
+                ),
+                "icons/spark.svg",
+                theme::mint(),
+                PaletteAction::Autofill,
             ),
             (
                 t("Ver resumen", "View overview"),
@@ -1922,6 +1946,7 @@ impl AppView {
             PaletteAction::OpenGenerator => self.open_generator(window, cx),
             PaletteAction::ChangePassword => self.open_change_password(window, cx),
             PaletteAction::CopyMcpConfig => self.copy_mcp_config(cx),
+            PaletteAction::Autofill => self.autofill_recent_target(cx),
             PaletteAction::OpenItem(id) => self.open_item(id, cx),
         }
         window.focus(&self.focus_handle, cx);
@@ -2024,6 +2049,10 @@ impl AppView {
         let key = keystroke.key.as_str();
         let secondary = keystroke.modifiers.control || keystroke.modifiers.platform;
         if self.handle_approval_key(key, secondary, cx) {
+            return;
+        }
+        if self.autofill_picker.is_some() {
+            self.handle_autofill_picker_key(key, cx);
             return;
         }
         if self.confirm_delete.is_some() {
@@ -2404,6 +2433,9 @@ impl Render for AppView {
         if self.import_wizard.is_some() {
             body = body.child(self.render_import_wizard(cx));
         }
+        if self.autofill_picker.is_some() {
+            body = body.child(self.render_autofill_picker(cx));
+        }
         if let Some(toast) = self.toast.as_ref() {
             body = body.child(self.render_toast(toast));
         }
@@ -2606,6 +2638,22 @@ mod ui_tests {
                 .unwrap()
                 .fetch_site_icons
         );
+        app.update(&mut vcx, |app, cx| {
+            app.set_autofill_enabled_pref(false, cx);
+        });
+        assert!(
+            !av_core::load_preferences(&preferences_path)
+                .unwrap()
+                .autofill_enabled
+        );
+        app.update(&mut vcx, |app, cx| {
+            app.set_autofill_enabled_pref(true, cx);
+        });
+        assert!(
+            av_core::load_preferences(&preferences_path)
+                .unwrap()
+                .autofill_enabled
+        );
 
         app.update(&mut vcx, |app, cx| {
             app.set_sync_auto_pref(true, cx);
@@ -2701,6 +2749,32 @@ mod ui_tests {
 
         app.update(&mut vcx, |app, cx| {
             app.generator = None;
+            cx.notify();
+        });
+
+        app.update(&mut vcx, |app, cx| {
+            app.autofill_picker = Some(autofill::AutofillPicker {
+                target: crate::typing::WindowTarget {
+                    hwnd: 1,
+                    title: "Example login - Browser".to_string(),
+                    native_id: String::new(),
+                    process_id: 1,
+                    app_name: "chrome.exe".to_string(),
+                },
+                candidates: vec![crate::autofill::AutofillCandidate {
+                    id: uuid::Uuid::new_v4(),
+                    title: "Example".to_string(),
+                    subtitle: "demo@example.com".to_string(),
+                    score: 120,
+                    favorite: true,
+                }],
+                selected: 0,
+            });
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        app.update(&mut vcx, |app, cx| {
+            app.autofill_picker = None;
             cx.notify();
         });
 

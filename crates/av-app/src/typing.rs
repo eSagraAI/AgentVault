@@ -13,6 +13,7 @@ pub(crate) struct WindowTarget {
     pub(crate) title: String,
     pub(crate) native_id: String,
     pub(crate) process_id: u64,
+    pub(crate) app_name: String,
 }
 
 impl WindowTarget {
@@ -30,16 +31,19 @@ fn stable_key(native_id: &str) -> isize {
 
 #[cfg(windows)]
 mod platform {
-    use std::{mem::size_of, thread, time::Duration};
+    use std::{mem::size_of, path::Path, thread, time::Duration};
 
     use crate::i18n::t;
 
     use windows_sys::Win32::{
-        Foundation::HWND,
+        Foundation::{CloseHandle, HWND},
+        System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+        },
         UI::{
             Input::KeyboardAndMouse::{
                 INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
-                SendInput, VK_RETURN,
+                SendInput, VK_RETURN, VK_TAB,
             },
             WindowsAndMessaging::{
                 GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW,
@@ -86,10 +90,35 @@ mod platform {
             title,
             native_id: String::new(),
             process_id: u64::from(pid),
+            app_name: process_name(pid),
         })
     }
 
-    pub(super) fn type_text(target: &WindowTarget, text: &str) -> Result<(), String> {
+    fn process_name(pid: u32) -> String {
+        // SAFETY: OpenProcess/QueryFullProcessImageNameW with a process handle
+        // owned by this call and closed before returning.
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return String::new();
+            }
+            let mut buffer = vec![0u16; 1024];
+            let mut length = buffer.len() as u32;
+            let ok = QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut length);
+            CloseHandle(process);
+            if ok == 0 || length == 0 {
+                return String::new();
+            }
+            let path = String::from_utf16_lossy(&buffer[..length as usize]);
+            Path::new(&path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("")
+                .to_string()
+        }
+    }
+
+    fn focus_target(target: &WindowTarget) -> Result<HWND, String> {
         let hwnd = target.hwnd as HWND;
         // SAFETY: basic validity check on the captured handle.
         if hwnd.is_null() || unsafe { IsWindow(hwnd) } == 0 {
@@ -119,8 +148,10 @@ mod platform {
                 .to_string(),
             );
         }
+        Ok(hwnd)
+    }
 
-        let inputs = build_unicode_inputs(text);
+    fn send_inputs(inputs: &[INPUT]) -> Result<(), String> {
         if inputs.is_empty() {
             return Ok(());
         }
@@ -141,6 +172,31 @@ mod platform {
                 .to_string(),
             );
         }
+        Ok(())
+    }
+
+    pub(super) fn type_text(target: &WindowTarget, text: &str) -> Result<(), String> {
+        focus_target(target)?;
+        let inputs = build_unicode_inputs(text);
+        send_inputs(&inputs)
+    }
+
+    pub(super) fn type_login(
+        target: &WindowTarget,
+        username: &str,
+        password: &str,
+    ) -> Result<(), String> {
+        focus_target(target)?;
+        send_inputs(&build_unicode_inputs(username))?;
+        thread::sleep(Duration::from_millis(45));
+        let mut tab = vec![
+            key_input(VK_TAB, 0, 0),
+            key_input(VK_TAB, 0, KEYEVENTF_KEYUP),
+        ];
+        send_inputs(&tab)?;
+        tab.clear();
+        thread::sleep(Duration::from_millis(55));
+        send_inputs(&build_unicode_inputs(password))?;
         Ok(())
     }
 
@@ -182,7 +238,7 @@ mod platform {
     use std::{process::Command, thread, time::Duration};
 
     use active_win_pos_rs::get_active_window;
-    use enigo::{Enigo, Keyboard, Settings};
+    use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 
     use super::{WindowTarget, stable_key};
     use crate::i18n::t;
@@ -206,10 +262,11 @@ mod platform {
             title,
             native_id,
             process_id: active.process_id,
+            app_name: active.app_name.trim().to_string(),
         })
     }
 
-    pub(super) fn type_text(target: &WindowTarget, text: &str) -> Result<(), String> {
+    fn focus_target(target: &WindowTarget) -> Result<(), String> {
         // Bring the captured process back to the front without putting the
         // secret in any command line. Only the numeric PID is in the script.
         let script = format!(
@@ -242,6 +299,11 @@ mod platform {
                 .to_string(),
             );
         }
+        Ok(())
+    }
+
+    pub(super) fn type_text(target: &WindowTarget, text: &str) -> Result<(), String> {
+        focus_target(target)?;
         let settings = Settings {
             open_prompt_to_get_permissions: true,
             ..Settings::default()
@@ -257,13 +319,36 @@ mod platform {
             )
         })
     }
+
+    pub(super) fn type_login(
+        target: &WindowTarget,
+        username: &str,
+        password: &str,
+    ) -> Result<(), String> {
+        focus_target(target)?;
+        let settings = Settings {
+            open_prompt_to_get_permissions: true,
+            ..Settings::default()
+        };
+        let mut enigo = Enigo::new(&settings).map_err(|err| format!("macOS input error: {err}"))?;
+        enigo
+            .text(username)
+            .map_err(|err| format!("macOS input error: {err}"))?;
+        enigo
+            .key(Key::Tab, Direction::Click)
+            .map_err(|err| format!("macOS input error: {err}"))?;
+        thread::sleep(Duration::from_millis(55));
+        enigo
+            .text(password)
+            .map_err(|err| format!("macOS input error: {err}"))
+    }
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod platform {
     use std::{thread, time::Duration};
 
-    use enigo::{Enigo, Keyboard, Settings};
+    use enigo::{Direction, Enigo, Key, Keyboard, Settings};
     use x11rb::{
         connection::Connection,
         protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, Window},
@@ -314,6 +399,27 @@ mod platform {
         (!title.is_empty()).then_some(title)
     }
 
+    fn window_class(conn: &impl ConnectionExt, window: Window) -> String {
+        let Some(atom) = intern(conn, b"WM_CLASS") else {
+            return String::new();
+        };
+        let Ok(reply) = conn
+            .get_property(false, window, atom, AtomEnum::STRING, 0, 16)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .ok_or(())
+        else {
+            return String::new();
+        };
+        reply
+            .value
+            .split(|byte| *byte == 0)
+            .filter(|part| !part.is_empty())
+            .next_back()
+            .map(|part| String::from_utf8_lossy(part).trim().to_string())
+            .unwrap_or_default()
+    }
+
     fn window_pid(conn: &impl ConnectionExt, window: Window) -> u64 {
         let Some(atom) = intern(conn, b"_NET_WM_PID") else {
             return 0;
@@ -344,10 +450,11 @@ mod platform {
             title,
             native_id,
             process_id: pid,
+            app_name: window_class(&conn, window),
         })
     }
 
-    pub(super) fn type_text(target: &WindowTarget, text: &str) -> Result<(), String> {
+    fn focus_window(target: &WindowTarget) -> Result<Window, String> {
         let window: Window = target.native_id.parse().map_err(|_| {
             t(
                 "La ventana destino ya no está disponible.",
@@ -398,6 +505,11 @@ mod platform {
                 .to_string(),
             );
         }
+        Ok(window)
+    }
+
+    pub(super) fn type_text(target: &WindowTarget, text: &str) -> Result<(), String> {
+        focus_window(target)?;
         let settings = Settings {
             linux_delay: 8,
             ..Settings::default()
@@ -413,6 +525,29 @@ mod platform {
             )
         })
     }
+
+    pub(super) fn type_login(
+        target: &WindowTarget,
+        username: &str,
+        password: &str,
+    ) -> Result<(), String> {
+        focus_window(target)?;
+        let settings = Settings {
+            linux_delay: 8,
+            ..Settings::default()
+        };
+        let mut enigo = Enigo::new(&settings).map_err(|err| format!("X11 input error: {err}"))?;
+        enigo
+            .text(username)
+            .map_err(|err| format!("X11 input error: {err}"))?;
+        enigo
+            .key(Key::Tab, Direction::Click)
+            .map_err(|err| format!("X11 input error: {err}"))?;
+        thread::sleep(Duration::from_millis(55));
+        enigo
+            .text(password)
+            .map_err(|err| format!("X11 input error: {err}"))
+    }
 }
 
 /// Captures the currently focused window when it does not belong to AgentVault.
@@ -423,4 +558,14 @@ pub(crate) fn foreground_target() -> Option<WindowTarget> {
 /// Inserts `text` into the captured external window using Unicode key events.
 pub(crate) fn type_text(target: &WindowTarget, text: &str) -> Result<(), String> {
     platform::type_text(target, text)
+}
+
+/// Focuses the captured window and enters username, Tab and password without
+/// using the clipboard.
+pub(crate) fn type_login(
+    target: &WindowTarget,
+    username: &str,
+    password: &str,
+) -> Result<(), String> {
+    platform::type_login(target, username, password)
 }
