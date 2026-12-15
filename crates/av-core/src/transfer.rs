@@ -63,6 +63,97 @@ pub struct ImportResult {
     pub warnings: Vec<String>,
 }
 
+/// Column mapping for the interactive CSV import wizard. Indices refer to the
+/// original header order of the CSV file.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CsvMapping {
+    pub title: Option<usize>,
+    pub kind: Option<usize>,
+    pub username: Option<usize>,
+    pub secret: Option<usize>,
+    pub url: Option<usize>,
+    pub totp: Option<usize>,
+    pub notes: Option<usize>,
+    pub favorite: Option<usize>,
+    pub tags: Option<usize>,
+}
+
+impl CsvMapping {
+    /// Builds a mapping by matching common English/Spanish header aliases.
+    pub fn detect(headers: &[String]) -> Self {
+        let lower: Vec<String> = headers.iter().map(|h| h.to_ascii_lowercase()).collect();
+        let find = |names: &[&str]| {
+            lower
+                .iter()
+                .position(|header| names.iter().any(|name| header == name))
+        };
+        Self {
+            title: find(&["title", "name", "item", "titulo", "nombre"]),
+            kind: find(&["type", "kind", "tipo"]),
+            username: find(&["username", "user", "login", "usuario"]),
+            secret: find(&[
+                "password",
+                "secret",
+                "body",
+                "clave",
+                "contrasena",
+                "contraseña",
+            ]),
+            url: find(&["url", "website", "uri", "web"]),
+            totp: find(&["totp_secret", "totp", "otpauth", "otp"]),
+            notes: find(&["notes", "note", "notas"]),
+            favorite: find(&["favorite", "starred", "favorito"]),
+            tags: find(&["tags", "folder", "folders", "etiquetas"]),
+        }
+    }
+}
+
+/// Non-secret preview of a CSV file for the mapping wizard.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CsvPreview {
+    /// Original headers in file order.
+    pub headers: Vec<String>,
+    /// First rows as raw strings.
+    pub rows: Vec<Vec<String>>,
+    /// Total number of data rows.
+    pub total_rows: usize,
+}
+
+/// Reads CSV headers and a few preview rows without exposing anything to agents.
+pub fn preview_csv(csv_text: &str, max_rows: usize) -> Result<CsvPreview, VaultError> {
+    let text = csv_text.strip_prefix('\u{feff}').unwrap_or(csv_text);
+    let mut reader = csv::ReaderBuilder::new()
+        .has_headers(true)
+        .flexible(true)
+        .trim(csv::Trim::All)
+        .from_reader(text.as_bytes());
+    let headers: Vec<String> = reader
+        .headers()
+        .map_err(csv_error)?
+        .iter()
+        .map(|header| header.trim().to_string())
+        .collect();
+    let mut rows = Vec::new();
+    let mut total_rows = 0usize;
+    for record in reader.records() {
+        let record = record.map_err(csv_error)?;
+        total_rows += 1;
+        if rows.len() < max_rows {
+            rows.push(
+                record
+                    .iter()
+                    .map(|value| value.trim().to_string())
+                    .collect(),
+            );
+        }
+    }
+    Ok(CsvPreview {
+        headers,
+        rows,
+        total_rows,
+    })
+}
+
 /// Builds the portable plaintext JSON export for a decrypted vault.
 pub fn export_vault_json(vault: &Vault) -> Result<String, VaultError> {
     let export = VaultExport {
@@ -178,38 +269,44 @@ pub fn export_csv(vault: &Vault) -> Result<String, VaultError> {
         .map_err(|_| VaultError::InvalidInput("CSV export is not valid UTF-8".to_string()))
 }
 
-/// Imports AgentVault or generic CSV logins/notes (header-based).
+/// Imports AgentVault or generic CSV logins/notes using auto-detected headers.
 pub fn import_csv(csv_text: &str) -> Result<ImportResult, VaultError> {
+    let preview = preview_csv(csv_text, 0)?;
+    let mapping = CsvMapping::detect(&preview.headers);
+    import_csv_with_mapping(csv_text, &mapping)
+}
+
+/// Imports a CSV file using an explicit column mapping from the wizard.
+pub fn import_csv_with_mapping(
+    csv_text: &str,
+    mapping: &CsvMapping,
+) -> Result<ImportResult, VaultError> {
     let text = csv_text.strip_prefix('\u{feff}').unwrap_or(csv_text);
     let mut reader = csv::ReaderBuilder::new()
         .flexible(true)
         .trim(csv::Trim::All)
         .from_reader(text.as_bytes());
-    let headers = reader
-        .headers()
-        .map_err(csv_error)?
-        .iter()
-        .map(|header| header.to_ascii_lowercase())
-        .collect::<Vec<_>>();
-    let header_index = |names: &[&str]| {
-        headers
-            .iter()
-            .position(|header| names.iter().any(|name| header == name))
+    let header_count = reader.headers().map_err(csv_error)?.len();
+    let validate = |index: Option<usize>| -> Result<Option<usize>, VaultError> {
+        match index {
+            Some(index) if index < header_count => Ok(Some(index)),
+            Some(index) => Err(VaultError::InvalidInput(format!(
+                "CSV column index {index} is out of range (headers: {header_count})"
+            ))),
+            None => Ok(None),
+        }
     };
-    let idx_title = header_index(&["title", "name", "item"]);
-    let Some(idx_title) = idx_title else {
-        return Err(VaultError::InvalidInput(
-            "CSV must include a title/name column".to_string(),
-        ));
-    };
-    let idx_type = header_index(&["type", "kind"]);
-    let idx_username = header_index(&["username", "user", "login"]);
-    let idx_secret = header_index(&["password", "secret", "body"]);
-    let idx_url = header_index(&["url", "website", "uri"]);
-    let idx_totp = header_index(&["totp_secret", "totp", "otpauth"]);
-    let idx_notes = header_index(&["notes", "note"]);
-    let idx_favorite = header_index(&["favorite", "starred"]);
-    let idx_tags = header_index(&["tags", "folder", "folders"]);
+    let idx_title = validate(mapping.title)?.ok_or_else(|| {
+        VaultError::InvalidInput("CSV mapping must select a title column".to_string())
+    })?;
+    let idx_type = validate(mapping.kind)?;
+    let idx_username = validate(mapping.username)?;
+    let idx_secret = validate(mapping.secret)?;
+    let idx_url = validate(mapping.url)?;
+    let idx_totp = validate(mapping.totp)?;
+    let idx_notes = validate(mapping.notes)?;
+    let idx_favorite = validate(mapping.favorite)?;
+    let idx_tags = validate(mapping.tags)?;
 
     let mut result = ImportResult::default();
     for record in reader.records() {
@@ -645,6 +742,360 @@ pub fn import_bitwarden_csv(csv_text: &str) -> Result<ImportResult, VaultError> 
     Ok(result)
 }
 
+/// Imports a 1Password `.1pux` export (ZIP containing `export.data`).
+///
+/// The parser is intentionally tolerant: unknown categories are skipped with a
+/// warning, and only non-secret warnings are produced.
+pub fn import_1pux(bytes: &[u8]) -> Result<ImportResult, VaultError> {
+    let cursor = std::io::Cursor::new(bytes);
+    let mut archive = zip::ZipArchive::new(cursor).map_err(|err| {
+        VaultError::InvalidInput(format!("1PUX is not a valid ZIP archive: {err}"))
+    })?;
+    let data_index = (0..archive.len()).find_map(|index| {
+        let file = archive.by_index(index).ok()?;
+        let name = file.name().to_string();
+        (name == "export.data" || name.ends_with("/export.data")).then_some(index)
+    });
+    let Some(data_index) = data_index else {
+        return Err(VaultError::InvalidInput(
+            "1PUX archive does not contain export.data".to_string(),
+        ));
+    };
+    let mut text = String::new();
+    use std::io::Read as _;
+    archive
+        .by_index(data_index)
+        .map_err(|err| VaultError::InvalidInput(format!("could not read export.data: {err}")))?
+        .read_to_string(&mut text)
+        .map_err(|err| VaultError::InvalidInput(format!("export.data is not UTF-8: {err}")))?;
+    let root: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|err| VaultError::InvalidInput(format!("export.data is not valid JSON: {err}")))?;
+    let mut result = ImportResult::default();
+
+    let accounts = root["accounts"].as_array().cloned().unwrap_or_default();
+    for account in &accounts {
+        let vaults = account["data"].as_array().cloned().unwrap_or_default();
+        for vault in &vaults {
+            let items = vault["items"].as_array().cloned().unwrap_or_default();
+            for item in &items {
+                parse_1pux_item(item, &mut result);
+            }
+        }
+    }
+    if accounts.is_empty() && root.get("items").is_some() {
+        for item in root["items"].as_array().cloned().unwrap_or_default() {
+            parse_1pux_item(&item, &mut result);
+        }
+    }
+    Ok(result)
+}
+
+fn one_field_value(value: &serde_json::Value) -> Option<String> {
+    if let Some(text) = value.as_str() {
+        return (!text.is_empty()).then(|| text.to_string());
+    }
+    if let Some(object) = value.as_object() {
+        for key in [
+            "string",
+            "concealed",
+            "totp",
+            "date",
+            "url",
+            "email",
+            "phone",
+            "creditCardNumber",
+            "number",
+            "cvv",
+            "month",
+            "year",
+            "name",
+            "address",
+        ] {
+            if let Some(inner) = object.get(key) {
+                if let Some(text) = inner.as_str() {
+                    if !text.is_empty() {
+                        return Some(text.to_string());
+                    }
+                } else if let Some(number) = inner.as_i64() {
+                    return Some(number.to_string());
+                }
+            }
+        }
+    }
+    value
+        .as_i64()
+        .map(|number| number.to_string())
+        .filter(|text| !text.is_empty())
+}
+
+fn parse_1pux_fields(details: &serde_json::Value) -> Vec<(String, String)> {
+    let mut fields = Vec::new();
+    let mut push_fields = |list: &serde_json::Value| {
+        if let Some(array) = list.as_array() {
+            for field in array {
+                let key = field["designation"]
+                    .as_str()
+                    .or_else(|| field["name"].as_str())
+                    .or_else(|| field["label"].as_str())
+                    .or_else(|| field["id"].as_str())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_ascii_lowercase();
+                if key.is_empty() {
+                    continue;
+                }
+                if let Some(value) = one_field_value(&field["value"]) {
+                    fields.push((key, value));
+                }
+            }
+        }
+    };
+    push_fields(&details["loginFields"]);
+    if let Some(sections) = details["sections"].as_array() {
+        for section in sections {
+            push_fields(&section["fields"]);
+        }
+    }
+    fields
+}
+
+fn find_1pux_field<'a>(fields: &'a [(String, String)], aliases: &[&str]) -> Option<&'a str> {
+    for alias in aliases {
+        if let Some((_, value)) = fields
+            .iter()
+            .find(|(key, value)| key == alias && !value.is_empty())
+        {
+            return Some(value.as_str());
+        }
+    }
+    for alias in aliases {
+        if let Some((_, value)) = fields
+            .iter()
+            .find(|(key, value)| key.contains(alias) && !value.is_empty())
+        {
+            return Some(value.as_str());
+        }
+    }
+    None
+}
+
+fn parse_1pux_item(item: &serde_json::Value, result: &mut ImportResult) {
+    let overview = &item["overview"];
+    let details = &item["details"];
+    let title = overview["title"].as_str().unwrap_or_default().trim();
+    if title.is_empty() {
+        result.skipped += 1;
+        return;
+    }
+    let title = title.to_string();
+    let category = item["categoryUuid"].as_str().unwrap_or_default();
+    let notes = details["notesPlain"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let fields = parse_1pux_fields(details);
+    let mut urls: Vec<String> = overview["urls"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|entry| {
+                    entry["href"]
+                        .as_str()
+                        .or_else(|| entry["url"].as_str())
+                        .map(str::trim)
+                        .filter(|url| !url.is_empty())
+                        .map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(url) = overview["url"]
+        .as_str()
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+        && !urls.iter().any(|existing| existing == url)
+    {
+        urls.push(url.to_string());
+    }
+    if urls.is_empty()
+        && let Some(url) = find_1pux_field(&fields, &["website", "url"]).map(str::to_string)
+    {
+        urls.push(url);
+    }
+    let tags: Vec<String> = overview["tags"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|tag| tag.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let favorite = overview["favorite"].as_bool().unwrap_or(false);
+    let totp_raw = find_1pux_field(
+        &fields,
+        &[
+            "totp",
+            "otp",
+            "otpauth",
+            "one-time password",
+            "one time password",
+        ],
+    )
+    .and_then(extract_totp_secret);
+
+    let has_ssh = find_1pux_field(&fields, &["private key", "public key"]).is_some();
+    let has_card = find_1pux_field(&fields, &["card number", "credit card number"]).is_some();
+    let has_api = find_1pux_field(
+        &fields,
+        &["api key", "api_key", "token", "secret key", "credential"],
+    )
+    .is_some();
+
+    let kind = match category {
+        "001" | "005" => "login",
+        "002" => "credit_card",
+        "003" => "secure_note",
+        "004" => "identity",
+        "013" => "ssh_key",
+        _ if has_ssh => "ssh_key",
+        _ if has_card => "credit_card",
+        _ if has_api && find_1pux_field(&fields, &["password", "username"]).is_none() => "api_key",
+        _ if find_1pux_field(&fields, &["password", "username"]).is_some() || !urls.is_empty() => {
+            "login"
+        }
+        _ if notes.is_some() => "secure_note",
+        _ => {
+            result.skipped += 1;
+            result.warnings.push(format!(
+                "elemento omitido: {title} (categoría {category} no soportada)"
+            ));
+            return;
+        }
+    };
+
+    let data = match kind {
+        "login" => {
+            let mut login = LoginData::new(
+                find_1pux_field(&fields, &["username", "user", "login"]).unwrap_or_default(),
+                SecretString::new(find_1pux_field(&fields, &["password"]).unwrap_or_default()),
+                urls,
+            );
+            login.totp_secret = totp_raw.map(SecretString::new);
+            ItemData::Login(login)
+        }
+        "credit_card" => {
+            let expiry = if let Some(value) =
+                find_1pux_field(&fields, &["expiry", "expiration", "expiry date"])
+            {
+                value.to_string()
+            } else {
+                let month = find_1pux_field(&fields, &["month", "expiry month"]);
+                let year = find_1pux_field(&fields, &["year", "expiry year"]);
+                match (month, year) {
+                    (Some(month), Some(year)) => {
+                        let month: u32 = month.parse().unwrap_or(0);
+                        let year_short = year
+                            .chars()
+                            .rev()
+                            .take(2)
+                            .collect::<String>()
+                            .chars()
+                            .rev()
+                            .collect::<String>();
+                        if month > 0 {
+                            format!("{month:02}/{year_short}")
+                        } else {
+                            String::new()
+                        }
+                    }
+                    _ => String::new(),
+                }
+            };
+            ItemData::CreditCard(CreditCardData {
+                cardholder: find_1pux_field(
+                    &fields,
+                    &["cardholder name", "cardholder", "name on card", "titular"],
+                )
+                .unwrap_or_default()
+                .to_string(),
+                number: SecretString::new(
+                    find_1pux_field(&fields, &["card number", "credit card number", "number"])
+                        .unwrap_or_default(),
+                ),
+                expiry,
+                cvv: SecretString::new(
+                    find_1pux_field(&fields, &["cvv", "verification number", "security code"])
+                        .unwrap_or_default(),
+                ),
+                issuer: find_1pux_field(&fields, &["issuer", "bank", "card type"])
+                    .map(str::to_string),
+                billing_address: find_1pux_field(&fields, &["billing address", "address"])
+                    .map(str::to_string),
+            })
+        }
+        "secure_note" => ItemData::SecureNote(SecureNoteData {
+            body: SecretString::new(
+                notes
+                    .clone()
+                    .or_else(|| find_1pux_field(&fields, &["notes", "body"]).map(str::to_string))
+                    .unwrap_or_default(),
+            ),
+        }),
+        "identity" => ItemData::Identity(IdentityData {
+            full_name: find_1pux_field(&fields, &["full name", "name"])
+                .unwrap_or_default()
+                .to_string(),
+            email: find_1pux_field(&fields, &["email", "e-mail"])
+                .unwrap_or_default()
+                .to_string(),
+            phone: find_1pux_field(&fields, &["phone", "phone number"])
+                .unwrap_or_default()
+                .to_string(),
+            address: find_1pux_field(&fields, &["address", "street address"])
+                .unwrap_or_default()
+                .to_string(),
+            company: find_1pux_field(&fields, &["company", "organization"]).map(str::to_string),
+        }),
+        "ssh_key" => ItemData::SshKey(SshKeyData {
+            public_key: find_1pux_field(&fields, &["public key", "public_key"])
+                .unwrap_or_default()
+                .to_string(),
+            private_key: SecretString::new(
+                find_1pux_field(&fields, &["private key", "private_key"]).unwrap_or_default(),
+            ),
+            passphrase: find_1pux_field(&fields, &["passphrase"]).map(SecretString::new),
+            comment: find_1pux_field(&fields, &["comment", "fingerprint"]).map(str::to_string),
+        }),
+        "api_key" => {
+            let scopes = find_1pux_field(&fields, &["scopes", "scope"])
+                .map(split_tags)
+                .unwrap_or_default();
+            ItemData::ApiKey(ApiKeyData {
+                provider: title.clone(),
+                key: SecretString::new(
+                    find_1pux_field(
+                        &fields,
+                        &["api key", "api_key", "token", "secret key", "credential"],
+                    )
+                    .unwrap_or_default(),
+                ),
+                scopes,
+                expires_at: None,
+            })
+        }
+        _ => unreachable!(),
+    };
+
+    let mut draft = ItemDraft::new(title, data);
+    draft.favorite = favorite;
+    draft.tags = tags;
+    if !matches!(draft.data, ItemData::SecureNote(_)) {
+        draft.notes = notes;
+    }
+    result.drafts.push(draft);
+}
+
 /// Returns the first login summary title by kind, used by tests/diagnostics.
 pub fn exportable_kinds() -> &'static [ItemKind] {
     ItemKind::all()
@@ -818,5 +1269,105 @@ mod tests {
     #[test]
     fn rejects_wrong_export_format() {
         assert!(import_vault_json(r#"{"format":"other","version":1,"items":[]}"#).is_err());
+    }
+
+    #[test]
+    fn csv_mapping_wizard_previews_and_imports_custom_headers() {
+        let csv = "Nombre,Usuario,Clave,Web,Etiquetas\nCorreo,me@example.test,pw-123456,https://mail.example.test,\"personal,work\"\n";
+        let preview = preview_csv(csv, 5).unwrap();
+        assert_eq!(
+            preview.headers,
+            vec!["Nombre", "Usuario", "Clave", "Web", "Etiquetas"]
+        );
+        assert_eq!(preview.total_rows, 1);
+        let mapping = CsvMapping::detect(&preview.headers);
+        assert_eq!(mapping.title, Some(0));
+        assert_eq!(mapping.username, Some(1));
+        assert_eq!(mapping.secret, Some(2));
+        assert_eq!(mapping.url, Some(3));
+        assert_eq!(mapping.tags, Some(4));
+        let result = import_csv_with_mapping(csv, &mapping).unwrap();
+        assert_eq!(result.drafts.len(), 1);
+        let ItemData::Login(login) = &result.drafts[0].data else {
+            panic!("expected login");
+        };
+        assert_eq!(login.username, "me@example.test");
+        assert_eq!(login.password.expose(), "pw-123456");
+        assert_eq!(result.drafts[0].tags, vec!["personal", "work"]);
+        assert!(import_csv_with_mapping(csv, &CsvMapping::default()).is_err());
+        let out_of_range = CsvMapping {
+            title: Some(0),
+            username: Some(99),
+            ..CsvMapping::default()
+        };
+        assert!(import_csv_with_mapping(csv, &out_of_range).is_err());
+    }
+
+    #[test]
+    fn onepux_imports_login_and_skips_unknown_items() {
+        use std::io::{Cursor, Write as _};
+        let json = r#"{
+          "accounts": [{
+            "attrs": {"name": "Cuenta", "uuid": "a1"},
+            "data": [{
+              "attrs": {"name": "Personal", "uuid": "v1"},
+              "items": [
+                {
+                  "uuid": "i1",
+                  "categoryUuid": "001",
+                  "overview": {
+                    "title": "GitHub",
+                    "favorite": true,
+                    "tags": ["work"],
+                    "urls": [{"href": "https://github.com"}]
+                  },
+                  "details": {
+                    "notesPlain": "2FA activo",
+                    "loginFields": [
+                      {"designation": "username", "value": "octocat"},
+                      {"designation": "password", "value": "s3cret-pass"}
+                    ],
+                    "sections": [
+                      {"title": "OTP", "fields": [
+                        {"label": "one-time password", "value": "JBSWY3DPEHPK3PXP"}
+                      ]}
+                    ]
+                  }
+                },
+                {
+                  "uuid": "i2",
+                  "categoryUuid": "999",
+                  "overview": {"title": "Raro"},
+                  "details": {}
+                }
+              ]
+            }]
+          }]
+        }"#;
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut cursor);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file("export.data", options).unwrap();
+            zip.write_all(json.as_bytes()).unwrap();
+            zip.finish().unwrap();
+        }
+        let bytes = cursor.into_inner();
+        let result = import_1pux(&bytes).unwrap();
+        assert_eq!(result.drafts.len(), 1);
+        assert_eq!(result.skipped, 1);
+        assert_eq!(result.drafts[0].title, "GitHub");
+        assert!(result.drafts[0].favorite);
+        assert_eq!(result.drafts[0].tags, vec!["work"]);
+        let ItemData::Login(login) = &result.drafts[0].data else {
+            panic!("expected login");
+        };
+        assert_eq!(login.username, "octocat");
+        assert_eq!(login.password.expose(), "s3cret-pass");
+        assert_eq!(login.urls, vec!["https://github.com"]);
+        assert!(login.totp_secret.is_some());
+        assert_eq!(result.drafts[0].notes.as_deref(), Some("2FA activo"));
+        assert!(import_1pux(b"not a zip").is_err());
     }
 }

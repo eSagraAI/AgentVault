@@ -993,6 +993,40 @@ impl AppView {
             ],
         );
 
+        let data = pref_section(
+            t("DATOS", "DATA"),
+            vec![pref_row(
+                t("Importar y exportar", "Import and export").to_string(),
+                Some(
+                    t(
+                        "Importa 1PUX, Bitwarden, 1Password o CSV con asistente de mapeo. Las exportaciones contienen secretos en texto plano.",
+                        "Import 1PUX, Bitwarden, 1Password or CSV with the mapping wizard. Exports contain plaintext secrets.",
+                    )
+                    .to_string(),
+                ),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(action_button(
+                        "settings-import",
+                        t("Importar", "Import"),
+                        cx.listener(|this, _, _, cx| this.open_import_wizard(cx)),
+                    ))
+                    .child(action_button(
+                        "settings-export-json",
+                        t("Exportar JSON", "Export JSON"),
+                        cx.listener(|this, _, _, cx| this.export_vault_dialog(false, cx)),
+                    ))
+                    .child(action_button(
+                        "settings-export-csv",
+                        t("Exportar CSV", "Export CSV"),
+                        cx.listener(|this, _, _, cx| this.export_vault_dialog(true, cx)),
+                    ))
+                    .into_any_element(),
+            )],
+        );
+
         let mut update_rows = vec![
             pref_row(
                 t("Buscar actualizaciones", "Check for updates").to_string(),
@@ -1129,6 +1163,7 @@ impl AppView {
                     .child(appearance)
                     .child(security)
                     .child(general)
+                    .child(data)
                     .child(updates),
             )
             .child(

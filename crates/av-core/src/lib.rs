@@ -45,8 +45,8 @@ pub use preferences::{
 };
 pub use totp::{TotpAlgorithm, TotpCode, TotpConfig, decode_base32, now_unix_secs, totp_code};
 pub use transfer::{
-    EXPORT_FORMAT, EXPORT_VERSION, ExportItem, ImportResult, VaultExport, export_csv,
-    export_vault_json, import_1password_csv, import_bitwarden_csv, import_bitwarden_json,
-    import_csv, import_vault_json,
+    CsvMapping, CsvPreview, EXPORT_FORMAT, EXPORT_VERSION, ExportItem, ImportResult, VaultExport,
+    export_csv, export_vault_json, import_1password_csv, import_1pux, import_bitwarden_csv,
+    import_bitwarden_json, import_csv, import_csv_with_mapping, import_vault_json, preview_csv,
 };
 pub use vault::{VaultSession, VaultStats};

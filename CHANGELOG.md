@@ -13,6 +13,8 @@ Todos los cambios notables de AgentVault se documentan aquí. Formato basado en 
 - **Actualizaciones desde GitHub Releases**: comprobación al iniciar (configurable), aviso en la barra superior, botón de instalación con verificación SHA-256 en Windows, opción de instalación automática y Salir explícito.
 - **Segundo plano al cerrar**: preferencia para minimizar AgentVault al cerrar la ventana manteniendo activo el puente MCP; `Salir de AgentVault` termina el proceso.
 - **Papelera cifrada con TTL**: borrar mueve el elemento a la papelera dentro del payload cifrado; vista Papelera con restaurar, eliminar definitivamente, vaciar y purga automática al desbloquear/cada segundo según los días configurados (7/30/90/365). Confirmación para borrados permanentes y entrada en command palette.
+- **Import 1PUX y asistente CSV**: parser de `.1pux` (ZIP + `export.data`) para logins, tarjetas, notas, identidades, SSH y API keys; asistente de importación en UI con vista previa, mapeo de columnas editable para CSV, soporte Bitwarden/1Password/AgentVault y exportación JSON/CSV desde Ajustes.
+- **CLI 1PUX**: `av import 1pux archivo.1pux` añadido al comando de importación.
 
 ### Fixed
 
