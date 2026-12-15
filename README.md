@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/branding/agentvault-banner.png" alt="AgentVault — Tu bóveda. Para ti y para tus agentes." width="880">
+  <img src="assets/branding/agentvault-banner-es.png" alt="AgentVault — Tu bóveda. Para ti y para tus agentes." width="880">
 </div>
 
 # AgentVault

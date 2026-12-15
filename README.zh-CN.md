@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/branding/agentvault-banner.png" alt="AgentVault — 你的保险库。为你，也为你的智能体。" width="880">
+  <img src="assets/branding/agentvault-banner-zh-CN.png" alt="AgentVault — 你的保险库。为你，也为你的智能体。" width="880">
 </div>
 
 # AgentVault
