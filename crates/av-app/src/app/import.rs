@@ -611,6 +611,9 @@ impl AppView {
                     )
                     .child(
                         div()
+                            .id(SharedString::from(format!("import-source-{}", source.id())))
+                            .role(gpui::Role::Button)
+                            .aria_label(source.label())
                             .px(px(11.0))
                             .py(px(6.0))
                             .rounded(px(9.0))
@@ -620,7 +623,6 @@ impl AppView {
                             .text_size(px(11.0))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
                             .text_color(rgb(theme::mint()))
-                            .id(SharedString::from(format!("import-source-{}", source.id())))
                             .cursor_pointer()
                             .hover(|style| style.bg(theme::alpha(theme::mint(), 0.18)))
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -957,6 +959,9 @@ fn map_option(
 ) -> AnyElement {
     div()
         .id(id.into())
+        .role(gpui::Role::Button)
+        .aria_label(label.clone())
+        .aria_selected(active)
         .w_full()
         .px(px(10.0))
         .py(px(6.0))

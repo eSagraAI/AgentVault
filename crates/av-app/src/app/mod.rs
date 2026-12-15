@@ -4,6 +4,7 @@ mod auth;
 mod components;
 mod generator;
 mod import;
+mod mcp_settings;
 mod modal;
 mod overview;
 mod palette;
@@ -31,7 +32,7 @@ use crate::{
 
 const STRENGTH_MIN_SCORE: u8 = 2;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Screen {
     Onboarding,
     Locked,
@@ -750,6 +751,19 @@ pub struct AppView {
     next_ticket: u64,
     pub(crate) preferences: AppPreferences,
     pub(crate) preferences_path: PathBuf,
+    pub(crate) sync_config: av_core::SyncConfig,
+    pub(crate) sync_config_path: PathBuf,
+    pub(crate) sync_busy: bool,
+    pub(crate) sync_status: Option<String>,
+    pub(crate) mcp_config: crate::mcp_remote::McpRemoteConfig,
+    pub(crate) mcp_config_path: PathBuf,
+    pub(crate) mcp_server: Option<av_mcp::http::HttpServerHandle>,
+    pub(crate) mcp_status: Option<String>,
+    pub(crate) mcp_remote_url: Option<String>,
+    pub(crate) mcp_tailscale_url: Option<String>,
+    pub(crate) mcp_tailscale_busy: bool,
+    pub(crate) mcp_tailscale_active: bool,
+    pub(crate) mcp_show_token: bool,
     pub(crate) settings_open: bool,
     pub(crate) keychain_available: bool,
     pub(crate) quitting: bool,
@@ -761,8 +775,22 @@ pub struct AppView {
 
 impl AppView {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let vault_path = av_core::resolve_vault_path();
-        let preferences_path = resolve_preferences_path();
+        Self::new_internal(
+            cx,
+            av_core::resolve_vault_path(),
+            resolve_preferences_path(),
+            true,
+            true,
+        )
+    }
+
+    pub(crate) fn new_internal(
+        cx: &mut Context<Self>,
+        vault_path: PathBuf,
+        preferences_path: PathBuf,
+        start_ipc: bool,
+        start_updates: bool,
+    ) -> Self {
         let mut preferences = load_preferences(&preferences_path).unwrap_or_default();
         preferences.validate();
         apply_language(preferences.language);
@@ -779,8 +807,22 @@ impl AppView {
                 .is_some();
         let empty = String::new();
         let audit_log = agents::load_audit_log(&vault_path);
+        let sync_config_path = av_core::sync_config_path(&vault_path);
+        let sync_config = av_core::load_sync_config(&sync_config_path)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let mcp_config_path = crate::mcp_remote::mcp_config_path(&vault_path);
+        let mcp_config = crate::mcp_remote::load_mcp_config(&mcp_config_path)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         let (ipc_tx, ipc_rx) = std::sync::mpsc::channel::<av_ipc::transport::IncomingRequest>();
-        let ipc_server = av_ipc::transport::IpcServer::spawn(av_ipc::endpoint_name(), ipc_tx).ok();
+        let ipc_server = if start_ipc {
+            av_ipc::transport::IpcServer::spawn(av_ipc::endpoint_name(), ipc_tx).ok()
+        } else {
+            None
+        };
         let mut view = Self {
             focus_handle: cx.focus_handle(),
             vault_path,
@@ -818,6 +860,19 @@ impl AppView {
             next_ticket: 0,
             preferences,
             preferences_path,
+            sync_config,
+            sync_config_path,
+            sync_busy: false,
+            sync_status: None,
+            mcp_config,
+            mcp_config_path,
+            mcp_server: None,
+            mcp_status: None,
+            mcp_remote_url: None,
+            mcp_tailscale_url: None,
+            mcp_tailscale_busy: false,
+            mcp_tailscale_active: false,
+            mcp_show_token: false,
             settings_open: false,
             keychain_available,
             quitting: false,
@@ -871,10 +926,12 @@ impl AppView {
         {
             view.unlock_with_keychain(cx);
         }
-        if view.preferences.check_updates {
+        if start_updates && view.preferences.check_updates {
             view.check_for_updates(cx);
         }
-
+        if start_ipc && view.mcp_config.mode == crate::mcp_remote::McpMode::Remote {
+            view.start_remote_mcp(cx);
+        }
         view
     }
 
@@ -1689,10 +1746,10 @@ impl AppView {
                 PaletteAction::ChangePassword,
             ),
             (
-                t("Copiar configuración MCP", "Copy MCP configuration"),
+                t("Copiar prompt MCP", "Copy MCP prompt"),
                 t(
-                    "JSON para tu cliente de agentes",
-                    "JSON for your agent client",
+                    "Configuración de MCP local/remoto, seguridad y sync, en el idioma de la app",
+                    "Local/remote MCP setup, security and sync, in the app language",
                 ),
                 "icons/spark.svg",
                 theme::violet(),
@@ -1778,51 +1835,15 @@ impl AppView {
     }
 
     pub(crate) fn copy_mcp_config(&mut self, cx: &mut Context<Self>) {
-        let binary_name = if cfg!(target_os = "windows") {
-            "agentvault-mcp.exe"
-        } else {
-            "agentvault-mcp"
-        };
-        let mcp_bin = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.join(binary_name)))
-            .unwrap_or_else(|| PathBuf::from(binary_name));
-        let config = serde_json::json!({
-            "mcpServers": {
-                "agentvault": {
-                    "command": mcp_bin.to_string_lossy().to_string(),
-                    "args": ["--stdio"],
-                    "env": {
-                        "AGENTVAULT_PATH": self.vault_path.to_string_lossy().to_string()
-                    }
-                }
-            }
-        });
-        let text = serde_json::to_string_pretty(&config).unwrap_or_default();
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
-
-        self.next_ticket += 1;
-        let ticket = self.next_ticket;
-        self.toast = Some(Toast {
-            message: t("Configuración MCP copiada.", "MCP configuration copied.").to_string(),
-            ticket,
-        });
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(3)).await;
-            this.update(cx, |app, cx| {
-                if app
-                    .toast
-                    .as_ref()
-                    .is_some_and(|toast| toast.ticket == ticket)
-                {
-                    app.toast = None;
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
+        let text = self.mcp_setup_prompt();
+        self.copy_value(text, true, cx);
+        self.show_toast(
+            t(
+                "Prompt MCP copiado · se borrará en 20 s",
+                "MCP prompt copied · cleared in 20 s",
+            ),
+            cx,
+        );
     }
 
     pub(crate) fn show_toast(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
@@ -2231,11 +2252,20 @@ impl Render for AppView {
                         element.bg(theme::light_background_gradient())
                     })
                     .when(!is_light, |element| {
-                        element.child(
-                            img("branding/aurora-bg.png")
-                                .size_full()
-                                .object_fit(ObjectFit::Cover),
-                        )
+                        element
+                            .child(
+                                img("branding/aurora-bg.png")
+                                    .size_full()
+                                    .object_fit(ObjectFit::Cover),
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .size_full()
+                                    .bg(theme::shade(0.30)),
+                            )
                     }),
             );
 
@@ -2296,8 +2326,15 @@ fn titlebar_button(
     area: gpui::WindowControlArea,
     danger: bool,
 ) -> impl IntoElement {
+    let label = match id {
+        "titlebar-min" => t("Minimizar", "Minimize"),
+        "titlebar-max" => t("Maximizar", "Maximize"),
+        _ => t("Cerrar", "Close"),
+    };
     div()
         .id(id)
+        .role(gpui::Role::Button)
+        .aria_label(label)
         .flex()
         .items_center()
         .justify_center()
@@ -2355,5 +2392,225 @@ impl AppView {
                 Animation::new(Duration::from_millis(260)).with_easing(gpui::ease_out_quint()),
                 |element, delta| element.opacity(delta),
             )
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+    use crate::app::generator::GeneratorState;
+    use crate::app::import::ImportWizardState;
+    use crate::mcp_remote::McpMode;
+    use av_core::{SecretString, SecureNoteData};
+    use gpui::VisualTestContext;
+
+    fn wait_for_unlock(vcx: &mut VisualTestContext, app: &gpui::Entity<AppView>) {
+        for _ in 0..400 {
+            vcx.run_until_parked();
+            if app.read_with(vcx, |app, _| app.session.is_some()) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    const TEST_MASTER_PASSWORD: &str = "CorrectHorse!2026";
+
+    #[gpui::test]
+    async fn wizard_settings_trash_and_overlays_render(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let vault_path = dir.path().join("vault.avault");
+        let preferences_path = dir.path().join("preferences.json");
+
+        let preferences = AppPreferences {
+            theme: ThemePreference::Light,
+            language: LanguagePreference::En,
+            auto_lock_secs: 0,
+            check_updates: false,
+            keychain_unlock: false,
+            ..AppPreferences::default()
+        };
+        av_core::save_preferences(&preferences_path, &preferences).unwrap();
+
+        VaultSession::create(&vault_path, "Personal", TEST_MASTER_PASSWORD).unwrap();
+
+        let app_vault_path = vault_path.clone();
+        let app_preferences_path = preferences_path.clone();
+        let window = cx
+            .update(move |cx| {
+                cx.open_window(Default::default(), move |_, cx| {
+                    let vault_path = app_vault_path.clone();
+                    let preferences_path = app_preferences_path.clone();
+                    cx.new(move |cx| {
+                        AppView::new_internal(cx, vault_path, preferences_path, false, false)
+                    })
+                })
+            })
+            .await
+            .unwrap();
+        let mut vcx = VisualTestContext::from_window(window.into(), cx);
+        let app = window.root(&mut vcx).unwrap();
+
+        vcx.run_until_parked();
+        assert_eq!(
+            app.read_with(&vcx, |app, _| app.screen),
+            Screen::Locked,
+            "existing vault must open locked"
+        );
+
+        app.update(&mut vcx, |app, cx| {
+            app.password.push_str(TEST_MASTER_PASSWORD);
+            app.submit_auth(cx);
+        });
+        wait_for_unlock(&mut vcx, &app);
+        assert!(
+            app.read_with(&vcx, |app, _| app.session.is_some()),
+            "unlock must succeed with the master password"
+        );
+
+        app.update(&mut vcx, |app, cx| {
+            app.set_theme_pref(ThemePreference::Dark, cx);
+            app.set_auto_lock_pref(120, cx);
+            app.set_background_on_close_pref(true, cx);
+            app.settings_open = true;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        let saved = av_core::load_preferences(&preferences_path).unwrap();
+        assert_eq!(saved.theme, ThemePreference::Dark);
+        assert_eq!(saved.auto_lock_secs, 120);
+        assert!(saved.background_on_close);
+
+        app.update(&mut vcx, |app, cx| {
+            app.set_sync_auto_pref(true, cx);
+        });
+        let sync_path = av_core::sync_config_path(&vault_path);
+        let sync_config = av_core::load_sync_config(&sync_path)
+            .unwrap()
+            .expect("sync.json must be created");
+        assert!(sync_config.enabled);
+        assert!(sync_config.auto_sync);
+        app.update(&mut vcx, |app, cx| {
+            app.set_sync_enabled_pref(false, cx);
+        });
+        let sync_config = av_core::load_sync_config(&sync_path).unwrap().unwrap();
+        assert!(!sync_config.enabled);
+        assert!(!sync_config.auto_sync);
+
+        let mcp_port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        app.update(&mut vcx, |app, cx| {
+            app.mcp_config.port = mcp_port;
+            app.mcp_config.tailscale_serve = false;
+            app.set_mcp_mode(McpMode::Remote, cx);
+        });
+        vcx.run_until_parked();
+        let remote_url = app.read_with(&vcx, |app, _| app.mcp_remote_url.clone());
+        assert_eq!(remote_url, Some(format!("http://127.0.0.1:{mcp_port}/mcp")));
+        let health = ureq::get(&format!("http://127.0.0.1:{mcp_port}/health"))
+            .call()
+            .expect("remote MCP health endpoint must respond");
+        assert_eq!(health.status(), 200);
+        app.update(&mut vcx, |app, cx| {
+            app.settings_open = true;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let mcp_config = crate::mcp_remote::load_mcp_config(
+            &app.read_with(&vcx, |app, _| app.mcp_config_path.clone()),
+        )
+        .unwrap()
+        .expect("mcp.json must exist");
+        assert_eq!(mcp_config.mode, McpMode::Remote);
+        assert!(
+            mcp_config
+                .token
+                .as_ref()
+                .is_some_and(|token| token.len() == 64)
+        );
+        let prompt_en = app.read_with(&vcx, |app, _| app.mcp_setup_prompt());
+        assert!(prompt_en.contains("# AgentVault setup prompt"));
+        assert!(prompt_en.contains("Zero-knowledge sync"));
+        assert!(prompt_en.contains("Authorization"));
+        assert!(prompt_en.contains(&format!("127.0.0.1:{mcp_port}")));
+        app.update(&mut vcx, |app, cx| {
+            app.set_language_pref(LanguagePreference::Es, cx);
+        });
+        let prompt_es = app.read_with(&vcx, |app, _| app.mcp_setup_prompt());
+        assert!(prompt_es.contains("# Prompt de configuración de AgentVault"));
+        assert!(prompt_es.contains("Sync zero-knowledge"));
+        assert!(prompt_es.contains("Authorization"));
+        app.update(&mut vcx, |app, cx| {
+            app.set_language_pref(LanguagePreference::En, cx);
+        });
+        app.update(&mut vcx, |app, cx| {
+            app.set_mcp_mode(McpMode::Local, cx);
+            app.settings_open = false;
+        });
+        vcx.run_until_parked();
+        assert!(app.read_with(&vcx, |app, _| app.mcp_server.is_none()));
+        let mcp_config = crate::mcp_remote::load_mcp_config(
+            &app.read_with(&vcx, |app, _| app.mcp_config_path.clone()),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(mcp_config.mode, McpMode::Local);
+
+        app.update(&mut vcx, |app, cx| {
+            app.settings_open = false;
+            app.import_wizard = Some(ImportWizardState::default());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        app.update(&mut vcx, |app, cx| {
+            app.import_wizard = None;
+            app.generator = Some(GeneratorState::default());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        app.update(&mut vcx, |app, cx| {
+            app.generator = None;
+            cx.notify();
+        });
+
+        let id = app.update(&mut vcx, |app, cx| {
+            let session = app.session.as_mut().unwrap();
+            let id = session
+                .add_item(ItemDraft::new(
+                    "Demo note",
+                    ItemData::SecureNote(SecureNoteData {
+                        body: SecretString::from("hello"),
+                    }),
+                ))
+                .unwrap();
+            session.save().unwrap();
+            app.request_delete(id, "Demo note".to_string(), cx);
+            app.confirm_delete(cx);
+            assert!(app.session.as_ref().unwrap().item(id).is_none());
+            app.restore_trash_item(id, cx);
+            assert!(app.session.as_ref().unwrap().item(id).is_some());
+            app.request_delete(id, "Demo note".to_string(), cx);
+            app.confirm_delete(cx);
+            app.request_purge_item(id, "Demo note".to_string(), cx);
+            app.confirm_trash_action(cx);
+            cx.notify();
+            id
+        });
+        vcx.run_until_parked();
+        assert!(
+            app.read_with(&vcx, |app, _| app
+                .session
+                .as_ref()
+                .unwrap()
+                .item(id)
+                .is_none()),
+            "purged item must be gone"
+        );
     }
 }

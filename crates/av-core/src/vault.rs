@@ -19,7 +19,7 @@ use crate::{
     error::VaultError,
     health::{HealthReport, analyze_health},
     model::{
-        Item, ItemData, ItemDraft, ItemKind, ItemSummary, SecretString, TrashedItem,
+        Item, ItemData, ItemDraft, ItemKind, ItemSummary, SecretString, Tombstone, TrashedItem,
         VAULT_SCHEMA_VERSION, Vault,
     },
 };
@@ -613,6 +613,9 @@ impl VaultSession {
         let mut item = entry.item;
         item.updated_at = Utc::now();
         self.vault.items.push(item);
+        self.vault
+            .tombstones
+            .retain(|tombstone| tombstone.id != restored_id);
         self.touch();
         Ok(restored_id)
     }
@@ -626,6 +629,7 @@ impl VaultSession {
             .position(|entry| entry.item.id == id)
             .ok_or(VaultError::ItemNotFound(id))?;
         self.vault.trash.remove(index);
+        self.record_tombstone(id, Utc::now());
         self.touch();
         Ok(())
     }
@@ -634,7 +638,16 @@ impl VaultSession {
     pub fn empty_trash(&mut self) -> usize {
         let count = self.vault.trash.len();
         if count > 0 {
-            self.vault.trash.clear();
+            let now = Utc::now();
+            let ids: Vec<Uuid> = self
+                .vault
+                .trash
+                .drain(..)
+                .map(|entry| entry.item.id)
+                .collect();
+            for id in ids {
+                self.record_tombstone(id, now);
+            }
             self.touch();
         }
         count
@@ -647,13 +660,28 @@ impl VaultSession {
         now: chrono::DateTime<Utc>,
     ) -> usize {
         let cutoff = now - ChronoDuration::days(i64::from(retention_days.max(1)));
-        let before = self.vault.trash.len();
-        self.vault.trash.retain(|entry| entry.deleted_at > cutoff);
-        let purged = before.saturating_sub(self.vault.trash.len());
+        let mut removed = Vec::new();
+        self.vault.trash.retain(|entry| {
+            if entry.deleted_at > cutoff {
+                true
+            } else {
+                removed.push(entry.item.id);
+                false
+            }
+        });
+        let purged = removed.len();
         if purged > 0 {
+            for id in removed {
+                self.record_tombstone(id, now);
+            }
             self.touch();
         }
         purged
+    }
+
+    fn record_tombstone(&mut self, id: Uuid, deleted_at: chrono::DateTime<Utc>) {
+        self.vault.tombstones.retain(|tombstone| tombstone.id != id);
+        self.vault.tombstones.push(Tombstone { id, deleted_at });
     }
 
     /// Encrypts and atomically writes the vault if it has unsaved changes.
@@ -695,6 +723,90 @@ impl VaultSession {
         Ok(())
     }
 
+    /// Stable identifier of this vault, shared with the encrypted envelope.
+    pub fn vault_id(&self) -> Uuid {
+        self.header.vault_id
+    }
+
+    /// Saves pending changes and returns the encrypted envelope bytes.
+    pub fn encrypted_bytes(&mut self) -> Result<Vec<u8>, VaultError> {
+        self.save()?;
+        fs::read(&self.path).map_err(VaultError::Io)
+    }
+
+    /// Merges another encrypted envelope of the same vault without exposing
+    /// plaintext outside this process.
+    ///
+    /// The remote envelope is decrypted only with the session's in-memory data
+    /// key, validated, merged by item id and newest timestamp (including trash
+    /// and permanent-deletion tombstones), and kept dirty for [`Self::save`].
+    pub fn merge_remote_encrypted(
+        &mut self,
+        remote_bytes: &[u8],
+    ) -> Result<MergeSummary, VaultError> {
+        let file: VaultFile = serde_json::from_slice(remote_bytes).map_err(|err| {
+            VaultError::InvalidFormat(format!("remote envelope is not valid JSON: {err}"))
+        })?;
+        if file.format != VAULT_FORMAT {
+            return Err(VaultError::InvalidFormat(format!(
+                "unexpected remote vault format '{}'",
+                file.format
+            )));
+        }
+        if !matches!(file.version, 1 | VAULT_FORMAT_VERSION) {
+            return Err(VaultError::UnsupportedVersion(file.version));
+        }
+        let _ = file.kdf.parse()?;
+        if file.vault_id != self.header.vault_id {
+            return Err(VaultError::InvalidInput(
+                "remote vault belongs to a different vault".to_string(),
+            ));
+        }
+        let nonce_bytes = STANDARD.decode(&file.nonce).map_err(|_| {
+            VaultError::InvalidFormat("remote nonce is not valid base64".to_string())
+        })?;
+        let nonce: [u8; NONCE_LEN] = nonce_bytes.try_into().map_err(|_| {
+            VaultError::InvalidFormat("remote nonce has invalid length".to_string())
+        })?;
+        let ciphertext = STANDARD.decode(&file.ciphertext).map_err(|_| {
+            VaultError::InvalidFormat("remote ciphertext is not valid base64".to_string())
+        })?;
+        let plaintext = if file.version == 1 {
+            if self.header.version != 1 {
+                return Err(VaultError::InvalidFormat(
+                    "cannot merge a v1 remote vault into a v2 session".to_string(),
+                ));
+            }
+            let aad = kdf_associated_data(1, file.vault_id, &file.kdf);
+            decrypt_payload(&nonce, &ciphertext, &self.key, &aad)?
+        } else {
+            let wrapped = file.wrapped_key.as_ref().ok_or_else(|| {
+                VaultError::InvalidFormat("remote v2 vault is missing wrapped_key".to_string())
+            })?;
+            let _ = WrappedKey::from_header(wrapped)?;
+            let aad =
+                payload_associated_data(file.version, file.vault_id, &file.kdf, Some(wrapped));
+            decrypt_payload(&nonce, &ciphertext, &self.key, &aad)?
+        };
+        let remote: Vault = serde_json::from_slice(&plaintext).map_err(|err| {
+            VaultError::InvalidFormat(format!("remote payload is invalid: {err}"))
+        })?;
+        if remote.schema_version != VAULT_SCHEMA_VERSION {
+            return Err(VaultError::UnsupportedVersion(remote.schema_version));
+        }
+        if remote.id != file.vault_id {
+            return Err(VaultError::InvalidFormat(
+                "remote vault id does not match its envelope".to_string(),
+            ));
+        }
+        let (merged, summary) = merge_vaults(&self.vault, &remote);
+        if summary.changed {
+            self.vault = merged;
+            self.touch();
+        }
+        Ok(summary)
+    }
+
     /// Returns whether the session has unsaved changes.
     pub fn is_dirty(&self) -> bool {
         self.dirty
@@ -704,6 +816,147 @@ impl VaultSession {
         self.vault.updated_at = Utc::now();
         self.dirty = true;
     }
+}
+
+/// Result of merging a remote encrypted vault revision.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MergeSummary {
+    /// Whether the local vault changed.
+    pub changed: bool,
+    /// New active items pulled from the remote side.
+    pub added: usize,
+    /// Existing active items whose content was updated.
+    pub updated: usize,
+    /// Active items removed locally (trashed or purged remotely).
+    pub removed: usize,
+}
+
+impl MergeSummary {
+    /// Total number of active item changes.
+    pub fn changed_items(&self) -> usize {
+        self.added + self.updated + self.removed
+    }
+}
+
+#[derive(Clone)]
+enum SyncState {
+    Active(Item),
+    Trash(TrashedItem),
+    Tombstone(Tombstone),
+}
+
+impl SyncState {
+    fn timestamp(&self) -> chrono::DateTime<Utc> {
+        match self {
+            Self::Active(item) => item.updated_at,
+            Self::Trash(entry) => entry.deleted_at,
+            Self::Tombstone(tombstone) => tombstone.deleted_at,
+        }
+    }
+
+    fn priority(&self) -> u8 {
+        match self {
+            Self::Active(_) => 0,
+            Self::Trash(_) => 1,
+            Self::Tombstone(_) => 2,
+        }
+    }
+
+    fn tie_breaker(&self) -> Vec<u8> {
+        match self {
+            Self::Active(item) => serde_json::to_vec(item).unwrap_or_default(),
+            Self::Trash(entry) => serde_json::to_vec(entry).unwrap_or_default(),
+            Self::Tombstone(_) => Vec::new(),
+        }
+    }
+
+    fn key(&self) -> (chrono::DateTime<Utc>, u8, Vec<u8>) {
+        (self.timestamp(), self.priority(), self.tie_breaker())
+    }
+}
+
+fn merge_vaults(local: &Vault, remote: &Vault) -> (Vault, MergeSummary) {
+    use std::collections::BTreeMap;
+
+    let mut states: BTreeMap<Uuid, SyncState> = BTreeMap::new();
+    let mut insert = |state: SyncState| {
+        let id = match &state {
+            SyncState::Active(item) => item.id,
+            SyncState::Trash(entry) => entry.item.id,
+            SyncState::Tombstone(tombstone) => tombstone.id,
+        };
+        match states.get(&id) {
+            Some(existing) if existing.key() >= state.key() => {}
+            _ => {
+                states.insert(id, state);
+            }
+        }
+    };
+
+    for item in &local.items {
+        insert(SyncState::Active(item.clone()));
+    }
+    for entry in &local.trash {
+        insert(SyncState::Trash(entry.clone()));
+    }
+    for tombstone in &local.tombstones {
+        insert(SyncState::Tombstone(tombstone.clone()));
+    }
+    for item in &remote.items {
+        insert(SyncState::Active(item.clone()));
+    }
+    for entry in &remote.trash {
+        insert(SyncState::Trash(entry.clone()));
+    }
+    for tombstone in &remote.tombstones {
+        insert(SyncState::Tombstone(tombstone.clone()));
+    }
+
+    let mut items = Vec::new();
+    let mut trash = Vec::new();
+    let mut tombstones = Vec::new();
+    for state in states.into_values() {
+        match state {
+            SyncState::Active(item) => items.push(item),
+            SyncState::Trash(entry) => trash.push(entry),
+            SyncState::Tombstone(tombstone) => tombstones.push(tombstone),
+        }
+    }
+    items.sort_by_key(|item| item.id);
+    trash.sort_by_key(|entry| entry.item.id);
+    tombstones.sort_by_key(|tombstone| tombstone.id);
+
+    let merged = Vault {
+        schema_version: local.schema_version,
+        id: local.id,
+        name: local.name.clone(),
+        items,
+        trash,
+        tombstones,
+        created_at: local.created_at.min(remote.created_at),
+        updated_at: local.updated_at.max(remote.updated_at),
+    };
+
+    let before: BTreeMap<Uuid, &Item> = local.items.iter().map(|item| (item.id, item)).collect();
+    let after: BTreeMap<Uuid, &Item> = merged.items.iter().map(|item| (item.id, item)).collect();
+    let added = after.keys().filter(|id| !before.contains_key(id)).count();
+    let removed = before.keys().filter(|id| !after.contains_key(id)).count();
+    let updated = after
+        .iter()
+        .filter(|(id, item)| before.get(id).is_some_and(|old| old != *item))
+        .count();
+    let changed = local.items != merged.items
+        || local.trash != merged.trash
+        || local.tombstones != merged.tombstones;
+    (
+        merged,
+        MergeSummary {
+            changed,
+            added,
+            updated,
+            removed,
+        },
+    )
 }
 
 struct NormalizedDraft {

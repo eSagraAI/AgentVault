@@ -55,35 +55,35 @@ fn pick(dark: u32, light: u32) -> u32 {
 }
 
 pub fn ink() -> u32 {
-    pick(0x060B14, 0x0B1420)
+    pick(0x03060C, 0x0A1320)
 }
 
 pub fn bg() -> u32 {
-    pick(0x080D17, 0xF3F7FC)
+    pick(0x04070D, 0xEEF3F9)
 }
 
 pub fn surface() -> u32 {
-    pick(0x0E1626, 0xFFFFFF)
+    pick(0x08101B, 0xFFFFFF)
 }
 
 pub fn surface_hi() -> u32 {
-    pick(0x131F33, 0xEAF1F9)
+    pick(0x0C1624, 0xE4ECF6)
 }
 
 pub fn text() -> u32 {
-    pick(0xEDF4FC, 0x0E1A2B)
+    pick(0xF0F6FD, 0x0C1726)
 }
 
 pub fn text_soft() -> u32 {
-    pick(0xB8C8DC, 0x31465D)
+    pick(0xB4C4D8, 0x2D425A)
 }
 
 pub fn muted() -> u32 {
-    pick(0x8194AC, 0x5E7188)
+    pick(0x7A8DA6, 0x586C84)
 }
 
 pub fn faint() -> u32 {
-    pick(0x5C6E86, 0x7E90A6)
+    pick(0x55677F, 0x7A8CA2)
 }
 
 pub fn mint() -> u32 {
@@ -123,7 +123,25 @@ pub fn danger_soft() -> u32 {
 }
 
 pub fn input_bg() -> u32 {
-    pick(0x0F1B2D, 0xFFFFFF)
+    pick(0x0B1422, 0xFFFFFF)
+}
+
+/// Input background for active/inactive fields.
+pub fn field_bg(active: bool) -> Rgba {
+    if is_light() {
+        if active { rgb(0xFFFFFF) } else { rgb(0xF7FAFD) }
+    } else {
+        tint(if active { 0.07 } else { 0.035 })
+    }
+}
+
+/// Input border for inactive fields.
+pub fn field_border() -> Rgba {
+    if is_light() {
+        rgb(0x0E1A2B).opacity(0.16)
+    } else {
+        rgb(0xFFFFFF).opacity(0.08)
+    }
 }
 
 pub const WEIGHT_NORMAL: FontWeight = FontWeight::NORMAL;
@@ -208,13 +226,13 @@ pub fn card_gradient() -> Background {
         linear_gradient(
             152.0,
             linear_color_stop(rgb(0xFFFFFF).opacity(0.98), 0.0),
-            linear_color_stop(rgb(0xF5F9FF).opacity(0.98), 1.0),
+            linear_color_stop(rgb(0xF4F8FD).opacity(0.98), 1.0),
         )
     } else {
         linear_gradient(
             152.0,
-            linear_color_stop(rgb(0x162338).opacity(0.92), 0.0),
-            linear_color_stop(rgb(0x0C1424).opacity(0.94), 1.0),
+            linear_color_stop(rgb(0x0D1727).opacity(0.94), 0.0),
+            linear_color_stop(rgb(0x070D16).opacity(0.96), 1.0),
         )
     }
 }
@@ -224,14 +242,14 @@ pub fn sidebar_gradient() -> Background {
     if is_light() {
         linear_gradient(
             180.0,
-            linear_color_stop(rgb(0xFAFCFF).opacity(0.98), 0.0),
-            linear_color_stop(rgb(0xEEF4FB).opacity(0.98), 1.0),
+            linear_color_stop(rgb(0xF9FBFF).opacity(0.98), 0.0),
+            linear_color_stop(rgb(0xEAF1F8).opacity(0.98), 1.0),
         )
     } else {
         linear_gradient(
             180.0,
-            linear_color_stop(rgb(0x0C1424).opacity(0.97), 0.0),
-            linear_color_stop(rgb(0x090F1B).opacity(0.97), 1.0),
+            linear_color_stop(rgb(0x070D18).opacity(0.98), 0.0),
+            linear_color_stop(rgb(0x04080F).opacity(0.98), 1.0),
         )
     }
 }
@@ -257,7 +275,7 @@ pub fn agent_card_gradient() -> Background {
         linear_gradient(
             155.0,
             linear_color_stop(alpha(violet(), 0.15), 0.0),
-            linear_color_stop(alpha(0x0E182A, 0.95), 1.0),
+            linear_color_stop(alpha(0x080F1A, 0.96), 1.0),
         )
     }
 }
@@ -274,7 +292,7 @@ pub fn stat_card_gradient(accent: u32) -> Background {
         linear_gradient(
             142.0,
             linear_color_stop(alpha(accent, 0.13), 0.0),
-            linear_color_stop(alpha(0x0B1322, 0.95), 1.0),
+            linear_color_stop(alpha(0x070E19, 0.96), 1.0),
         )
     }
 }

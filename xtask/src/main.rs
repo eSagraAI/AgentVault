@@ -39,7 +39,9 @@ fn main() -> ExitCode {
         }
         "dev" => run_cargo(&["run", "-p", "av-app"], &extra),
         "build" => run_cargo(
-            &["build", "-p", "av-app", "-p", "av-mcp", "-p", "av-cli"],
+            &[
+                "build", "-p", "av-app", "-p", "av-mcp", "-p", "av-cli", "-p", "av-relay",
+            ],
             &extra,
         ),
         "release" => run_cargo(
@@ -51,6 +53,8 @@ fn main() -> ExitCode {
                 "av-mcp",
                 "-p",
                 "av-cli",
+                "-p",
+                "av-relay",
                 "--release",
             ],
             &extra,

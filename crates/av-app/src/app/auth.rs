@@ -263,6 +263,12 @@ impl AppView {
 
         let mut master_input = components::input_shell(master_active, self.error.is_some())
             .id("master-password-input")
+            .role(gpui::Role::TextInput)
+            .aria_label(t("Contraseña maestra", "Master password"))
+            .aria_placeholder(t(
+                "Introduce tu contraseña maestra",
+                "Enter your master password",
+            ))
             .cursor(CursorStyle::IBeam)
             .on_mouse_down(
                 MouseButton::Left,
@@ -334,6 +340,12 @@ impl AppView {
                     .child(
                         components::input_shell(confirm_active, self.error.is_some())
                             .id("confirm-password-input")
+                            .role(gpui::Role::TextInput)
+                            .aria_label(t("Confirmar contraseña", "Confirm password"))
+                            .aria_placeholder(t(
+                                "Repite tu contraseña maestra",
+                                "Repeat your master password",
+                            ))
                             .cursor(CursorStyle::IBeam)
                             .on_mouse_down(
                                 MouseButton::Left,
