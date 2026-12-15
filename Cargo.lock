@@ -589,7 +589,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "av-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "active-win-pos-rs",
  "av-core",
@@ -611,6 +611,7 @@ dependencies = [
  "ureq",
  "url",
  "uuid",
+ "windows 0.61.3",
  "windows-sys 0.61.2",
  "x11rb",
  "zeroize",
@@ -618,7 +619,7 @@ dependencies = [
 
 [[package]]
 name = "av-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "av-core",
  "av-ipc",
@@ -628,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "av-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "argon2",
  "av-sync",
@@ -654,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "av-ipc"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "av-core",
  "chrono",
@@ -667,7 +668,7 @@ dependencies = [
 
 [[package]]
 name = "av-mcp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "av-core",
  "av-ipc",
@@ -684,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "av-relay"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "av-core",
  "av-sync",
@@ -719,7 +720,7 @@ dependencies = [
 
 [[package]]
 name = "av-sync"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "serde",
@@ -8500,7 +8501,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.2.0"
+version = "0.2.1"
 
 [[package]]
 name = "y4m"

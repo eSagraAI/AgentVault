@@ -1132,8 +1132,8 @@ impl AppView {
                     t("Autocompletado", "Autofill").to_string(),
                     Some(
                         t(
-                            "Completa usuario y contraseña en el formulario enfocado de un navegador o app. En Windows, Ctrl+Shift+L actúa sobre la ventana activa; el botón Autocompletar funciona desde la app en cualquier plataforma.",
-                            "Fills username and password into the focused browser or app login form. On Windows, Ctrl+Shift+L acts on the active window; the in-app Autofill button works on every platform.",
+                            "Completa usuario y contraseña en el formulario enfocado. En Windows, Ctrl+Shift+L o el botón Autocompletar verifican que el foco esté en un campo de usuario y que el siguiente sea de contraseña antes de escribir; nunca escriben la contraseña en un campo normal. En macOS/Linux usa los botones de copiar.",
+                            "Fills username and password into the focused login form. On Windows, Ctrl+Shift+L or the Autofill button verify focus is in a username field and that the next field is a password field before typing; the password is never typed into a plain field. On macOS/Linux use the copy buttons.",
                         )
                         .to_string(),
                     ),
