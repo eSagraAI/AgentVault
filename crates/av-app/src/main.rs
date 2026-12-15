@@ -5,6 +5,7 @@ mod assets;
 mod i18n;
 mod theme;
 mod typing;
+mod update;
 
 use std::borrow::Cow;
 

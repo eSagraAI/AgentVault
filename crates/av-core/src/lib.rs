@@ -16,8 +16,10 @@ pub mod crypto;
 pub mod error;
 pub mod generator;
 pub mod health;
+pub mod keychain;
 pub mod model;
 pub mod paths;
+pub mod preferences;
 pub mod totp;
 pub mod transfer;
 pub mod vault;
@@ -30,11 +32,16 @@ pub use generator::{
     generate_passphrase, generate_password,
 };
 pub use health::{HealthReport, OLD_PASSWORD_DAYS, analyze_health, password_strength_score};
+pub use keychain::{delete_vault_password, load_vault_password, store_vault_password};
 pub use model::{
     ApiKeyData, CreditCardData, IdentityData, Item, ItemData, ItemDraft, ItemKind, ItemSummary,
     LoginData, Secret, SecretString, SecureNoteData, SshKeyData, VAULT_SCHEMA_VERSION, Vault,
 };
 pub use paths::{default_data_dir, default_vault_path, resolve_vault_path};
+pub use preferences::{
+    AppPreferences, LanguagePreference, PREFERENCES_SCHEMA_VERSION, ThemePreference,
+    load_preferences, resolve_preferences_path, save_preferences,
+};
 pub use totp::{TotpAlgorithm, TotpCode, TotpConfig, decode_base32, now_unix_secs, totp_code};
 pub use transfer::{
     EXPORT_FORMAT, EXPORT_VERSION, ExportItem, ImportResult, VaultExport, export_csv,

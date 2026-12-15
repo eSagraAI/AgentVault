@@ -1,8 +1,9 @@
+use crate::theme::MotionExt as _;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Context, CursorStyle, MouseButton, div,
-    ease_out_quint, prelude::*, pulsating_between, px, rgb,
+    Animation, AnyElement, Context, CursorStyle, MouseButton, div, ease_out_quint, prelude::*,
+    pulsating_between, px, rgb,
 };
 
 use super::{AppView, Field, components, password_strength};
@@ -47,9 +48,9 @@ impl AppView {
                                     .absolute()
                                     .size(px(60.0))
                                     .rounded(px(19.0))
-                                    .bg(theme::alpha(theme::MINT, 0.16))
-                                    .shadow(vec![theme::glow(theme::MINT, 0.40)])
-                                    .with_animation(
+                                    .bg(theme::alpha(theme::mint(), 0.16))
+                                    .shadow(vec![theme::glow(theme::mint(), 0.40)])
+                                    .motion(
                                         "brand-halo",
                                         Animation::new(Duration::from_secs(4))
                                             .repeat()
@@ -62,7 +63,7 @@ impl AppView {
                                 div()
                                     .relative()
                                     .rounded(px(15.0))
-                                    .shadow(vec![theme::glow(theme::MINT, 0.28)])
+                                    .shadow(vec![theme::glow(theme::mint(), 0.28)])
                                     .child(components::brand_mark(50.0)),
                             ),
                     )
@@ -74,14 +75,14 @@ impl AppView {
                                 div()
                                     .text_size(px(23.0))
                                     .font_weight(theme::WEIGHT_BOLD)
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .child("Agent"),
                             )
                             .child(
                                 div()
                                     .text_size(px(23.0))
                                     .font_weight(theme::WEIGHT_BOLD)
-                                    .text_color(rgb(theme::MINT))
+                                    .text_color(rgb(theme::mint()))
                                     .child("Vault"),
                             ),
                     ),
@@ -101,12 +102,12 @@ impl AppView {
                             .line_height(px(66.0))
                             .child(
                                 div()
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .child(t("Tus secretos,", "Your secrets,")),
                             )
                             .child(
                                 div()
-                                    .text_color(rgb(theme::MINT))
+                                    .text_color(rgb(theme::mint()))
                                     .child(t("en calma.", "at peace.")),
                             ),
                     )
@@ -115,7 +116,7 @@ impl AppView {
                             .max_w(px(480.0))
                             .text_size(px(17.0))
                             .line_height(px(29.0))
-                            .text_color(rgb(theme::TEXT_SOFT))
+                            .text_color(rgb(theme::text_soft()))
                             .child(t(
                                 "Contraseñas, claves y notas cifradas en tu equipo. Tus agentes solo ven lo que tú autorizas.",
                                 "Passwords, keys and notes encrypted on your device. Your agents only see what you allow.",
@@ -129,9 +130,9 @@ impl AppView {
                             .max_w(px(470.0))
                             .p(px(15.0))
                             .rounded(px(16.0))
-                            .bg(theme::alpha(0xFFFFFF, 0.035))
+                            .bg(theme::tint(0.035))
                             .border_1()
-                            .border_color(theme::alpha(0xFFFFFF, 0.07))
+                            .border_color(theme::tint(0.07))
                             .child(
                                 div()
                                     .flex()
@@ -139,11 +140,11 @@ impl AppView {
                                     .justify_center()
                                     .size(px(36.0))
                                     .rounded(px(11.0))
-                                    .bg(theme::alpha(theme::MINT, 0.10))
+                                    .bg(theme::alpha(theme::mint(), 0.10))
                                     .child(components::icon(
                                         "icons/shield.svg",
                                         18.0,
-                                        rgb(theme::MINT),
+                                        rgb(theme::mint()),
                                     )),
                             )
                     .child(
@@ -157,7 +158,7 @@ impl AppView {
                                 div()
                                     .text_size(px(13.0))
                                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                                            .text_color(rgb(theme::TEXT))
+                                            .text_color(rgb(theme::text()))
                                             .child(t(
                                                 "Elige una contraseña que recuerdes.",
                                                 "Choose a password you can remember.",
@@ -166,7 +167,7 @@ impl AppView {
                                     .child(
                                         div()
                                             .text_size(px(12.0))
-                                            .text_color(rgb(theme::MUTED))
+                                            .text_color(rgb(theme::muted()))
                                             .child(t(
                                                 "Si la olvidas, nadie puede recuperar tu bóveda.",
                                                 "If you forget it, nobody can recover your vault.",
@@ -181,10 +182,10 @@ impl AppView {
                     .items_center()
                     .gap(px(14.0))
                     .text_size(px(11.5))
-                    .text_color(rgb(theme::FAINT))
-                    .child("v0.1.0"),
+                    .text_color(rgb(theme::faint()))
+                    .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
             )
-            .with_animation(
+            .motion(
                 "auth-hero-enter",
                 Animation::new(Duration::from_millis(720)).with_easing(ease_out_quint()),
                 |element, delta| element.opacity(delta),
@@ -246,13 +247,13 @@ impl AppView {
         let master_display: AnyElement = match master_value {
             Some(text) => div()
                 .text_size(px(15.5))
-                .text_color(rgb(theme::TEXT))
+                .text_color(rgb(theme::text()))
                 .whitespace_nowrap()
                 .child(text)
                 .into_any_element(),
             None => div()
                 .text_size(px(14.0))
-                .text_color(rgb(theme::FAINT))
+                .text_color(rgb(theme::faint()))
                 .child(t(
                     "Introduce tu contraseña maestra",
                     "Enter your master password",
@@ -284,7 +285,7 @@ impl AppView {
                                 .w(px(1.5))
                                 .h(px(18.0))
                                 .rounded_full()
-                                .bg(rgb(theme::MINT)),
+                                .bg(rgb(theme::mint())),
                         )
                     }),
             );
@@ -297,7 +298,7 @@ impl AppView {
                     "icons/eye.svg"
                 },
                 17.0,
-                rgb(theme::MUTED),
+                rgb(theme::muted()),
                 cx.listener(|this, _, _, cx| {
                     this.show_password = !this.show_password;
                     cx.notify();
@@ -310,13 +311,13 @@ impl AppView {
             let confirm_display: AnyElement = match confirm_value {
                 Some(text) => div()
                     .text_size(px(15.5))
-                    .text_color(rgb(theme::TEXT))
+                    .text_color(rgb(theme::text()))
                     .whitespace_nowrap()
                     .child(text)
                     .into_any_element(),
                 None => div()
                     .text_size(px(14.0))
-                    .text_color(rgb(theme::FAINT))
+                    .text_color(rgb(theme::faint()))
                     .child(t(
                         "Repite tu contraseña maestra",
                         "Repeat your master password",
@@ -357,7 +358,7 @@ impl AppView {
                                                     .w(px(1.5))
                                                     .h(px(18.0))
                                                     .rounded_full()
-                                                    .bg(rgb(theme::MINT)),
+                                                    .bg(rgb(theme::mint())),
                                             )
                                         },
                                     ),
@@ -375,7 +376,7 @@ impl AppView {
                                         if index < strength.score {
                                             rgb(strength.color)
                                         } else {
-                                            theme::alpha(0xFFFFFF, 0.08)
+                                            theme::tint(0.08)
                                         },
                                     )
                                 },
@@ -392,7 +393,7 @@ impl AppView {
                         div()
                             .text_size(px(11.5))
                             .line_height(px(17.0))
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::muted()))
                             .child(t(
                                 "Mínimo 8 caracteres. Mejor 12 o más, con variedad.",
                                 "At least 8 characters. 12+ with variety is better.",
@@ -422,9 +423,9 @@ impl AppView {
                             .justify_center()
                             .size(px(46.0))
                             .rounded(px(14.0))
-                            .bg(theme::alpha(theme::MINT, 0.11))
+                            .bg(theme::alpha(theme::mint(), 0.11))
                             .border_1()
-                            .border_color(theme::alpha(theme::MINT, 0.22))
+                            .border_color(theme::alpha(theme::mint(), 0.22))
                             .child(components::icon(
                                 if onboarding {
                                     "icons/shield.svg"
@@ -432,14 +433,14 @@ impl AppView {
                                     "icons/lock.svg"
                                 },
                                 21.0,
-                                rgb(theme::MINT),
+                                rgb(theme::mint()),
                             )),
                     )
                     .child(
                         div()
                             .text_size(px(25.0))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child(title),
                     ),
             )
@@ -447,7 +448,7 @@ impl AppView {
                 div()
                     .text_size(px(13.5))
                     .line_height(px(21.0))
-                    .text_color(rgb(theme::TEXT_SOFT))
+                    .text_color(rgb(theme::text_soft()))
                     .child(subtitle),
             )
             .child(field_column)
@@ -460,20 +461,20 @@ impl AppView {
                         .px(px(13.0))
                         .py(px(11.0))
                         .rounded(px(12.0))
-                        .bg(theme::alpha(theme::DANGER, 0.10))
+                        .bg(theme::alpha(theme::danger(), 0.10))
                         .border_1()
-                        .border_color(theme::alpha(theme::DANGER, 0.26))
+                        .border_color(theme::alpha(theme::danger(), 0.26))
                         .child(div().mt(px(1.0)).child(components::icon(
                             "icons/alert.svg",
                             15.0,
-                            rgb(theme::DANGER),
+                            rgb(theme::danger()),
                         )))
                         .child(
                             div()
                                 .flex_1()
                                 .text_size(px(12.5))
                                 .line_height(px(18.0))
-                                .text_color(rgb(0xFFC2CC))
+                                .text_color(rgb(theme::danger_soft()))
                                 .child(self.error.clone().unwrap_or_default()),
                         ),
                 )
@@ -508,6 +509,16 @@ impl AppView {
                     cx.listener(|this, _, _, cx| this.submit_auth(cx)),
                 )
             })
+            .when(!onboarding && self.keychain_available, |element| {
+                element.child(components::ghost_button(
+                    "auth-keychain",
+                    t(
+                        "Desbloquear con el llavero del sistema",
+                        "Unlock with the system keychain",
+                    ),
+                    cx.listener(|this, _, _, cx| this.unlock_with_keychain(cx)),
+                ))
+            })
             .child(components::divider())
             .child(
                 div()
@@ -517,7 +528,7 @@ impl AppView {
                     .child(div().mt(px(1.0)).child(components::icon(
                         "icons/shield.svg",
                         15.0,
-                        rgb(theme::MINT),
+                        rgb(theme::mint()),
                     )))
                     .child(
                         div()
@@ -525,14 +536,14 @@ impl AppView {
                             .min_w(px(0.0))
                             .text_size(px(11.5))
                             .line_height(px(18.0))
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::muted()))
                             .child(t(
                                 "Argon2id + XChaCha20-Poly1305. Cifrado en tu dispositivo.",
                                 "Argon2id + XChaCha20-Poly1305. Encrypted on your device.",
                             )),
                     ),
             )
-            .with_animation(
+            .motion(
                 if onboarding {
                     "auth-card-onboarding"
                 } else {

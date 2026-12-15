@@ -1,8 +1,8 @@
+use crate::theme::MotionExt as _;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Context, SharedString, div, ease_out_quint,
-    prelude::*, px, rgb,
+    Animation, AnyElement, Context, SharedString, div, ease_out_quint, prelude::*, px, rgb,
 };
 
 use super::{AppView, PaletteEntry, components};
@@ -34,19 +34,19 @@ impl AppView {
                 .child(components::icon(
                     "icons/search.svg",
                     22.0,
-                    rgb(theme::FAINT),
+                    rgb(theme::faint()),
                 ))
                 .child(
                     div()
                         .text_size(px(13.5))
                         .font_weight(theme::WEIGHT_SEMIBOLD)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(t("Sin resultados", "No results")),
                 )
                 .child(
                     div()
                         .text_size(px(11.5))
-                        .text_color(rgb(theme::MUTED))
+                        .text_color(rgb(theme::muted()))
                         .child(t(
                             "Prueba con otro término o comando.",
                             "Try another term or command.",
@@ -72,7 +72,7 @@ impl AppView {
         let query_display: AnyElement = if query.is_empty() {
             div()
                 .text_size(px(14.5))
-                .text_color(rgb(theme::FAINT))
+                .text_color(rgb(theme::faint()))
                 .child(t(
                     "Buscar accesos o ejecutar un comando…",
                     "Search items or run a command…",
@@ -81,7 +81,7 @@ impl AppView {
         } else {
             div()
                 .text_size(px(14.5))
-                .text_color(rgb(theme::TEXT))
+                .text_color(rgb(theme::text()))
                 .whitespace_nowrap()
                 .child(query)
                 .into_any_element()
@@ -97,7 +97,7 @@ impl AppView {
             .rounded(px(22.0))
             .bg(theme::card_gradient())
             .border_1()
-            .border_color(theme::alpha(0xFFFFFF, 0.12))
+            .border_color(theme::tint(0.12))
             .shadow(theme::shadow_modal())
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
@@ -108,8 +108,12 @@ impl AppView {
                     .h(px(58.0))
                     .px(px(18.0))
                     .border_b_1()
-                    .border_color(theme::alpha(0xFFFFFF, 0.06))
-                    .child(components::icon("icons/search.svg", 17.0, rgb(theme::MINT)))
+                    .border_color(theme::tint(0.06))
+                    .child(components::icon(
+                        "icons/search.svg",
+                        17.0,
+                        rgb(theme::mint()),
+                    ))
                     .child(
                         div()
                             .flex()
@@ -124,7 +128,7 @@ impl AppView {
                                     .w(px(1.5))
                                     .h(px(18.0))
                                     .rounded_full()
-                                    .bg(rgb(theme::MINT)),
+                                    .bg(rgb(theme::mint())),
                             ),
                     )
                     .child(
@@ -133,9 +137,9 @@ impl AppView {
                             .py(px(3.0))
                             .rounded(px(7.0))
                             .border_1()
-                            .border_color(theme::alpha(0xFFFFFF, 0.10))
+                            .border_color(theme::tint(0.10))
                             .text_size(px(10.0))
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::muted()))
                             .child("ESC"),
                     ),
             )
@@ -148,12 +152,12 @@ impl AppView {
                     .px(px(16.0))
                     .py(px(10.0))
                     .border_t_1()
-                    .border_color(theme::alpha(0xFFFFFF, 0.06))
-                    .bg(theme::alpha(0x000000, 0.14))
+                    .border_color(theme::tint(0.06))
+                    .bg(theme::shade(0.14))
                     .child(
                         div()
                             .text_size(px(10.5))
-                            .text_color(rgb(theme::FAINT))
+                            .text_color(rgb(theme::faint()))
                             .child(t(
                                 "↑↓ navegar · Enter ejecutar · Esc cerrar",
                                 "↑↓ navigate · Enter run · Esc close",
@@ -162,7 +166,7 @@ impl AppView {
                     .child(
                         div()
                             .text_size(px(10.5))
-                            .text_color(rgb(theme::FAINT))
+                            .text_color(rgb(theme::faint()))
                             .child(t_fmt!(
                                 "{result_count} {}",
                                 "{result_count} {}",
@@ -174,7 +178,7 @@ impl AppView {
                             )),
                     ),
             )
-            .with_animation(
+            .motion(
                 "palette-enter",
                 Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint()),
                 |element, delta| element.opacity(delta).mt(px(8.0 * (1.0 - delta))),
@@ -189,7 +193,7 @@ impl AppView {
             .flex()
             .flex_col()
             .items_center()
-            .bg(theme::alpha(0x040811, 0.66))
+            .bg(theme::scrim(0.66))
             .pt(px(86.0))
             .on_click(cx.listener(|this, _, _, cx| this.close_command_palette(cx)))
             .child(card)
@@ -214,17 +218,17 @@ impl AppView {
             .rounded(px(12.0))
             .border_1()
             .border_color(if selected {
-                theme::alpha(theme::MINT, 0.22)
+                theme::alpha(theme::mint(), 0.22)
             } else {
-                theme::alpha(0xFFFFFF, 0.0)
+                theme::tint(0.0)
             })
             .bg(if selected {
-                theme::alpha(theme::MINT, 0.10)
+                theme::alpha(theme::mint(), 0.10)
             } else {
-                theme::alpha(0xFFFFFF, 0.0)
+                theme::tint(0.0)
             })
             .cursor_pointer()
-            .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.055)))
+            .hover(|style| style.bg(theme::tint(0.055)))
             .active(|style| style.opacity(0.82))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.execute_palette_action(action.clone(), window, cx);
@@ -252,7 +256,7 @@ impl AppView {
                         div()
                             .text_size(px(13.0))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .child(entry.title),
@@ -260,7 +264,7 @@ impl AppView {
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::muted()))
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .child(entry.subtitle),
@@ -273,10 +277,10 @@ impl AppView {
                         .py(px(2.0))
                         .rounded(px(6.0))
                         .border_1()
-                        .border_color(theme::alpha(theme::MINT, 0.28))
+                        .border_color(theme::alpha(theme::mint(), 0.28))
                         .text_size(px(9.5))
                         .font_weight(theme::WEIGHT_SEMIBOLD)
-                        .text_color(rgb(theme::MINT))
+                        .text_color(rgb(theme::mint()))
                         .child("Enter"),
                 )
             })

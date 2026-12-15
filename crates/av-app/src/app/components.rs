@@ -1,9 +1,10 @@
+use crate::theme::MotionExt as _;
 use std::time::Duration;
 
 use av_core::ItemKind;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, ClickEvent, Div, Rgba, SharedString, Svg,
-    Transformation, Window, div, img, percentage, prelude::*, px, rgb, svg,
+    Animation, AnyElement, App, ClickEvent, Div, Rgba, SharedString, Svg, Transformation, Window,
+    div, img, percentage, prelude::*, px, rgb, svg,
 };
 
 use crate::theme;
@@ -20,7 +21,7 @@ pub(crate) fn glass_card() -> Div {
     div()
         .bg(theme::card_gradient())
         .border_1()
-        .border_color(theme::alpha(0xFFFFFF, 0.09))
+        .border_color(theme::tint(0.09))
         .rounded(px(28.0))
         .shadow(theme::shadow_card())
 }
@@ -33,17 +34,17 @@ pub(crate) fn input_shell(active: bool, error: bool) -> Div {
         .h(px(50.0))
         .px(px(14.0))
         .rounded(px(14.0))
-        .bg(theme::alpha(0xFFFFFF, if active { 0.065 } else { 0.035 }))
+        .bg(theme::tint(if active { 0.065 } else { 0.035 }))
         .border_1()
         .border_color(if error {
-            theme::alpha(theme::DANGER, 0.66)
+            theme::alpha(theme::danger(), 0.66)
         } else if active {
-            theme::alpha(theme::MINT, 0.68)
+            theme::alpha(theme::mint(), 0.68)
         } else {
-            theme::alpha(0xFFFFFF, 0.08)
+            theme::tint(0.08)
         })
         .when(active, |element| {
-            element.shadow(vec![theme::glow(theme::MINT, 0.16)])
+            element.shadow(vec![theme::glow(theme::mint(), 0.16)])
         })
 }
 
@@ -51,7 +52,7 @@ pub(crate) fn field_label(text: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(11.0))
         .font_weight(theme::WEIGHT_SEMIBOLD)
-        .text_color(rgb(theme::MUTED))
+        .text_color(rgb(theme::muted()))
         .child(text.into())
 }
 
@@ -59,7 +60,7 @@ pub(crate) fn section_label(text: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(10.5))
         .font_weight(theme::WEIGHT_SEMIBOLD)
-        .text_color(rgb(theme::FAINT))
+        .text_color(rgb(theme::faint()))
         .child(text.into())
 }
 
@@ -79,7 +80,7 @@ pub(crate) fn icon_button(
         .size(px(32.0))
         .rounded(px(10.0))
         .cursor_pointer()
-        .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.07)))
+        .hover(|style| style.bg(theme::tint(0.07)))
         .active(|style| style.opacity(0.72))
         .on_click(on_click)
         .child(icon(path, icon_size, color))
@@ -113,8 +114,8 @@ pub(crate) fn primary_button(
 
     let base = if enabled {
         base.bg(theme::primary_gradient())
-            .text_color(rgb(theme::INK))
-            .shadow(vec![theme::glow(theme::MINT, 0.22)])
+            .text_color(rgb(theme::ink()))
+            .shadow(vec![theme::glow(theme::mint(), 0.22)])
             .when(clickable, |element| {
                 element
                     .cursor_pointer()
@@ -123,14 +124,14 @@ pub(crate) fn primary_button(
                     .on_click(on_click)
             })
     } else {
-        base.bg(theme::alpha(theme::MINT, 0.14))
-            .text_color(theme::alpha(theme::MINT, 0.55))
+        base.bg(theme::alpha(theme::mint(), 0.14))
+            .text_color(theme::alpha(theme::mint(), 0.55))
     };
 
     let leading: Option<AnyElement> = if busy {
         Some(
-            icon("icons/spinner.svg", 18.0, rgb(theme::INK))
-                .with_animation(
+            icon("icons/spinner.svg", 18.0, rgb(theme::ink()))
+                .motion(
                     animation_id,
                     Animation::new(Duration::from_millis(850))
                         .repeat()
@@ -140,7 +141,7 @@ pub(crate) fn primary_button(
                 .into_any_element(),
         )
     } else {
-        leading_icon.map(|path| icon(path, 17.0, rgb(theme::INK)).into_any_element())
+        leading_icon.map(|path| icon(path, 17.0, rgb(theme::ink())).into_any_element())
     };
 
     base.children(leading).child(label).into_any_element()
@@ -162,13 +163,9 @@ pub(crate) fn ghost_button(
         .rounded(px(12.0))
         .text_size(px(14.0))
         .font_weight(theme::WEIGHT_SEMIBOLD)
-        .text_color(rgb(theme::TEXT_SOFT))
+        .text_color(rgb(theme::text_soft()))
         .cursor_pointer()
-        .hover(|style| {
-            style
-                .bg(theme::alpha(0xFFFFFF, 0.06))
-                .text_color(rgb(theme::TEXT))
-        })
+        .hover(|style| style.bg(theme::tint(0.06)).text_color(rgb(theme::text())))
         .active(|style| style.opacity(0.78))
         .on_click(on_click)
         .child(label.into())
@@ -194,15 +191,15 @@ pub(crate) fn tag_chip(text: impl Into<SharedString>) -> Div {
         .px(px(10.0))
         .py(px(4.0))
         .rounded(px(999.0))
-        .bg(theme::alpha(0xFFFFFF, 0.05))
+        .bg(theme::tint(0.05))
         .border_1()
-        .border_color(theme::alpha(0xFFFFFF, 0.07))
+        .border_color(theme::tint(0.07))
         .text_size(px(11.0))
         .font_weight(theme::WEIGHT_MEDIUM)
-        .text_color(rgb(theme::TEXT_SOFT))
+        .text_color(rgb(theme::text_soft()))
         .child(text.into())
 }
 
 pub(crate) fn divider() -> Div {
-    div().h(px(1.0)).w_full().bg(theme::alpha(0xFFFFFF, 0.06))
+    div().h(px(1.0)).w_full().bg(theme::tint(0.06))
 }

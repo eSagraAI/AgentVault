@@ -4,9 +4,19 @@ Todos los cambios notables de AgentVault se documentan aquí. Formato basado en 
 
 ## [0.1.1] - 2026-12-15
 
+### Added
+
+- **Ajustes de escritorio**: nueva pantalla de preferencias con tema (oscuro/claro/sistema), reducir movimiento, idioma (automático/es/en), auto-bloqueo configurable (1/5/15/30 min o nunca), retención de papelera (7/30/90/365 días), llavero del sistema, segundo plano al cerrar y actualizaciones.
+- **Tema claro completo**: tokens de color dinámicos (`theme::*()`), paleta Aurora Calm clara, fondo degradado claro y chrome de ventana sincronizado con la preferencia o el sistema.
+- **Reducir movimiento**: respeta la preferencia en todas las animaciones de entrada y pulsos decorativos.
+- **Llavero del SO opcional**: guarda/lee la contraseña maestra con el llavero nativo (Windows Credential Manager, macOS Keychain, Linux Secret Service) cuando se activa; botón de desbloqueo en la pantalla de bloqueo.
+- **Actualizaciones desde GitHub Releases**: comprobación al iniciar (configurable), aviso en la barra superior, botón de instalación con verificación SHA-256 en Windows, opción de instalación automática y Salir explícito.
+- **Segundo plano al cerrar**: preferencia para minimizar AgentVault al cerrar la ventana manteniendo activo el puente MCP; `Salir de AgentVault` termina el proceso.
+
 ### Fixed
 
 - **Windows GUI subsystem**: `agentvault.exe` ahora se compila como aplicación GUI (`windows_subsystem = "windows"`) en lugar de consola; ya no se abre una ventana CMD detrás de la app ni cerrar esa consola termina con el proceso.
+- **Preferencias persistentes**: se guardan de forma atómica en `preferences.json` junto a la bóveda y se validan al cargar.
 
 ## [0.1.0] - 2026-12-15
 
