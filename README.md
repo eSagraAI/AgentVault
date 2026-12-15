@@ -56,7 +56,7 @@ Incluido en `0.1.1`: import 1PUX, asistente de mapeo CSV en UI, papelera con TTL
 
 - **Windows (instalador por usuario, sin admin)**: `AgentVault-Setup-0.1.1.exe`. Instala `agentvault.exe`, `agentvault-mcp.exe`, `agentvault-relay.exe` y `av.exe` en `%LOCALAPPDATA%\Programs\AgentVault`, con accesos directos y desinstalador. Generado con NSIS.
 - **Windows portable**: `AgentVault-0.1.1-windows-x64.zip` para ejecutar los `.exe` directamente sin instalar.
-- **Linux x64**: `AgentVault-0.1.1-linux-x64.tar.gz` con `agentvault`, `agentvault-mcp` y `av` (compilado en Debian bookworm, glibc). Para la GUI instala las dependencias nativas de GPUI (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); también puedes compilar desde código con `cargo xtask release`.
+- **Linux x64**: `AgentVault-0.1.1-linux-x64.tar.gz` con `agentvault`, `agentvault-mcp`, `agentvault-relay` y `av` (compilado en Debian bookworm, glibc). Para la GUI instala las dependencias nativas de GPUI (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); también puedes compilar desde código con `cargo xtask release`.
 - **Integridad**: todos los artefactos publicados van acompañados de `SHA256SUMS.txt`.
 - El proyecto no usa firmas de código ni auditorías externas: SmartScreen puede mostrar un aviso al abrir el `.exe`; el código es abierto y verificable.
 
