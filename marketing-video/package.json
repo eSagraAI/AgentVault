@@ -5,7 +5,7 @@
   "description": "AgentVault launch film — Remotion project (1920x1080, 30fps, 40s)",
   "scripts": {
     "studio": "remotion studio src/index.ts",
-    "render": "remotion render src/index.ts AgentVaultLaunch ../assets/video/agentvault-launch.mp4 --codec h264 --crf 19 --pixel-format yuv420p --audio-codec aac --audio-bitrate 256k --concurrency 3",
+    "render": "remotion render src/index.ts AgentVaultLaunch ../assets/video/agentvault-launch.mp4 --codec h264 --crf 23 --x264-preset slow --pixel-format yuv420p --audio-codec aac --audio-bitrate 256k --concurrency 3",
     "poster": "remotion still src/index.ts AgentVaultLaunch ../assets/video/agentvault-launch-poster.jpg --frame 1080 --image-format jpeg --jpeg-quality 92",
     "still": "remotion still src/index.ts AgentVaultLaunch",
     "audio": "python scripts/generate_soundtrack.py"
