@@ -27,7 +27,7 @@
 
 1. **真正的零知识**：主密码永不离开设备；磁盘文件只保存 KDF 头 + 被包裹的 DEK + 认证密文。
 2. **智能体看不到密钥**：`get_item` 始终将敏感字段脱敏为 `null`。`use_secret` 只代表用户复制/插入，并返回不含密钥值的确认。
-3. **本地优先**：无云、无遥测、无账户。二进制文件自包含。
+3. **本地优先**：无遥测、无账户；核心完全离线，可选自托管零知识 relay 同步。二进制文件自包含。
 4. **人工审批刹车**：使用密钥必须在应用中显式批准，获得临时权限，并写入本地审计记录。
 5. **性能与视觉平静**：GPUI 使用 GPU 渲染；细微动画、支持减少动态效果、专注可读性。
 
@@ -41,18 +41,20 @@
 | **工具**（`av-core`） | CSPRNG 密码生成器、内置 BIP-39 词表的助记短语生成器、RFC 6238 TOTP（SHA-1/256/512）、本地健康报告、JSON/CSV 导入导出、Bitwarden JSON/CSV 与 1Password CSV。 |
 | **本地协议**（`av-ipc`） | 换行分隔 JSON 协议、握手、作用域（`vault_status`、`vault_search`、`secret_use`、`vault_write`）、本地传输（Windows 命名管道 / Unix socket），以及**绝不包含密钥**的 DTO。 |
 | **本地 MCP**（`av-mcp`） | 基于 `rmcp 3.14` 的 stdio 服务器。工具：`vault_status`、`search_items`、`list_items`、`get_item`（始终脱敏）、`use_secret`（审批 + 直接输入或剪贴板，不返回密钥）、`vault_health`、`generate_password`、`generate_passphrase`。 |
+| **远程 MCP**（`av-mcp`） | 在 `127.0.0.1:8788/mcp` 提供 Streamable HTTP，强制 Bearer token，供 Muse、Rockbot 等智能体通过 Tailscale 或 Cloudflare Tunnel 使用；**设置 → MCP 与远程智能体**支持本地/远程模式、自动创建 `tailscale serve --https=8443` 链接、复制 URL/token/命令以及完整的 ES/EN 提示词（MCP + sync）和全局智能体开关。 |
 | **桌面端**（`av-app`） | 引导/解锁、带本地健康度的概览、搜索/筛选、仅用户可见的详情展示、收藏、带确认的编辑/删除、6 种项目类型、带倒计时的 TOTP、**生成器**（密码与助记短语）、**命令面板（Ctrl+K）**、**设置**（修改主密码）、带细粒度权限的**智能体审批**弹窗、带历史与临时授权的**智能体活动**页面，以及**自动跟随系统语言（西班牙语/英语）并可在侧边栏手动切换的界面**。 |
-| **CLI**（`av-cli`） | `av` 二进制：`status`、`lock`、`generate`、`doctor`、`mcp-config`、`import`、`export`、`change-password`。不接受命令行密码参数。 |
+| **CLI**（`av-cli`） | `av` 二进制：`status`、`lock`、`generate`、`doctor`、`mcp-config`、`import`、`export`、`change-password`、`sync`、`sync-config`。不接受命令行密码参数。 |
+| **零知识同步**（`av-sync`、`av-relay`） | 私有本地 relay（`agentvault-relay`）或通过 Cloudflare Tunnel 暴露；只传输加密后的 `.avault`，使用乐观 ETag、Bearer token，并在客户端按时间戳、回收站和 tombstone 合并。设置页支持自动同步和手动同步。 |
 | **本地自动化**（`xtask`） | `cargo xtask ci`（fmt + clippy + tests）、`dev` 与 `release` 配置、可选 hooks。不使用 GitHub Actions。 |
 | **文档** | README（ES/EN/ZH）、安全、MCP、贡献指南、变更日志、许可证以及 issue/PR 模板。 |
 
-`0.1.1` 之后的路线图：1PUX 导入、界面中的 CSV 映射向导、带 TTL 的回收站、可配置自动锁定、主题/动效偏好、原生无障碍支持、UI 测试、OS 钥匙串、macOS/Linux 直接输入，以及通过**私有本地 relay** 或 **Cloudflare Tunnel** 实现的可选零知识同步（服务器只存储加密 blob，不保存密钥或明文）。
+`0.1.1` 已包含：1PUX 导入、界面中的 CSV 映射向导、带 TTL 的回收站、可配置自动锁定、主题/动效偏好、原生无障碍支持、UI 测试、OS 钥匙串、Windows/macOS/Linux X11 直接输入，以及通过**私有本地 relay** 或 **Cloudflare Tunnel** 实现的零知识同步。
 
 ---
 
 ## 安装（`0.1.1` 发行版）
 
-- **Windows（单用户安装程序，无需管理员）**：`AgentVault-Setup-0.1.1.exe`。将 `agentvault.exe`、`agentvault-mcp.exe` 和 `av.exe` 安装到 `%LOCALAPPDATA%\Programs\AgentVault`，创建快捷方式和卸载程序。使用 NSIS 构建。
+- **Windows（单用户安装程序，无需管理员）**：`AgentVault-Setup-0.1.1.exe`。将 `agentvault.exe`、`agentvault-mcp.exe`、`agentvault-relay.exe` 和 `av.exe` 安装到 `%LOCALAPPDATA%\Programs\AgentVault`，创建快捷方式和卸载程序。使用 NSIS 构建。
 - **Windows 便携版**：`AgentVault-0.1.1-windows-x64.zip`，直接运行 `.exe`，无需安装。
 - **Linux x64**：`AgentVault-0.1.1-linux-x64.tar.gz`，包含 `agentvault`、`agentvault-mcp` 和 `av`（基于 Debian bookworm、glibc 构建）。GUI 需安装 GPUI 原生依赖（Wayland/X11、`libxkbcommon`、`fontconfig`、`freetype`、`libvulkan1`）；也可使用 `cargo xtask release` 从源码构建。
 - **完整性**：所有发布的产物都附带 `SHA256SUMS.txt`。
@@ -124,9 +126,21 @@ av change-password --vault PATH
 
 主密码绝不通过命令行参数传递：会以无回显方式提示输入，或使用 `--password-stdin` 从标准输入读取。
 
-### 本地 MCP
+### 本地与远程 MCP
 
-`agentvault-mcp` 通过 stdio 提供 MCP，并连接到当前用户的 AgentVault Desktop 本地端点（Windows 命名管道、macOS/Linux Unix socket）。**不监听任何 TCP/HTTP 端口。**
+`agentvault-mcp` 通过 stdio 提供 MCP，并连接到当前用户的 AgentVault Desktop 本地端点（Windows 命名管道、macOS/Linux Unix socket）。**本地**模式不监听任何 TCP/HTTP 端口。若要让 Muse、Rockbot 等远程智能体使用，在**设置 → MCP 与远程智能体**选择**远程**：应用会在 `127.0.0.1:8788/mcp` 启动带 Bearer token 的 Streamable HTTP 服务，可自动执行 `tailscale serve --https=8443` 创建 Tailscale 链接，并按当前语言生成完整的智能体提示词（配置、安全和同步）。也可用 `cloudflared tunnel --url http://127.0.0.1:8788` 或设置 `AGENTVAULT_MCP_TOKEN` 后运行 `agentvault-mcp --http`（详见 [`docs/MCP.md`](docs/MCP.md)）。
+
+```json
+{
+  "mcpServers": {
+    "agentvault": {
+      "type": "http",
+      "url": "https://your-host.tailnet.ts.net:8443/mcp",
+      "headers": { "Authorization": "Bearer <TOKEN>" }
+    }
+  }
+}
+```
 
 ```json
 {
@@ -147,7 +161,7 @@ av change-password --vault PATH
 
 - `search_items` / `list_items` / `get_item` / `vault_health` 只返回元数据与统计；**`get_item` 的敏感字段始终为 `null`**。
 - `use_secret` 请求应用将某个字段**直接输入**到最近聚焦的外部窗口（默认 `action: "type"`），不经过剪贴板。应用会显示审批弹窗，包含智能体、项目、字段、原因与目标窗口；批准后聚焦目标窗口，以 Unicode 事件输入内容，并只向智能体返回 `{ id, field, action, clipboard_clear_seconds }`。
-- `action: "clipboard"` 作为显式回退方案保留：复制内容并在 20 秒后清除。直接输入目前在 Windows 上实现（`SendInput`）；其他系统会返回明确错误，用户可显式批准剪贴板操作。
+- `action: "clipboard"` 作为显式回退方案保留：复制内容并在 20 秒后清除。直接输入已在 Windows（`SendInput`）、macOS（`osascript` + 辅助功能权限 + `enigo`）和 Linux X11（`_NET_ACTIVE_WINDOW` + `enigo`）实现；在没有 XWayland 的 Wayland 上会返回明确错误，用户可显式批准剪贴板操作。
 - 请求 `use_secret` 时指定 `field: "totp"` 即可使用 TOTP；当前验证码同样不会发送给智能体。
 - 临时授权有效期为 60 秒，范围限定为**智能体 + 项目 + 字段 + 动作 + 目标窗口**。锁定保险库或在**智能体活动**中撤销后立即失效。在弹窗中，`Enter` 允许一次，`Ctrl+Enter` 授予 1 分钟权限；两者也都有按钮。
 - 所有操作记录在 `vault.audit.jsonl`（时间戳、客户端、工具、项目 ID、结果；绝不含密钥值）。
@@ -184,7 +198,9 @@ AgentVault/
 │   ├── av-ipc/                # 本地 IPC 协议与传输
 │   ├── av-mcp/                # stdio MCP 服务器（agentvault-mcp）
 │   ├── av-app/                # GPUI 桌面应用（agentvault）
-│   └── av-cli/                # 本地 CLI（av）
+│   ├── av-cli/                # 本地 CLI（av）
+│   ├── av-sync/               # 加密同步协议与客户端
+│   └── av-relay/              # 私有本地 relay（agentvault-relay）
 ├── xtask/                     # 本地自动化：dev、release、ci、hooks
 ├── assets/
 │   ├── branding/              # SVG/PNG/ICO logo、wordmark、banner、极光背景
@@ -192,7 +208,8 @@ AgentVault/
 │   └── icons/                 # 可着色的 SVG 图标集
 ├── docs/
 │   ├── SECURITY.md
-│   └── MCP.md
+│   ├── MCP.md
+│   └── SYNC.md
 ├── packaging/                 # 单用户 NSIS 安装程序与 winget 清单
 ├── scripts/                   # 本地入口脚本（sh + PowerShell）
 ├── .githooks/                 # 可选的本地 pre-commit / pre-push 钩子
@@ -203,8 +220,9 @@ AgentVault/
 
 ## 文档
 
-- [`docs/SECURITY.md`](docs/SECURITY.md) — 威胁模型与加密规范。
+- [`docs/SECURITY.md`](docs/SECURITY.md) — 威胁模型与加密规范（含零知识同步）。
 - [`docs/MCP.md`](docs/MCP.md) — 智能体集成、工具与权限。
+- [`docs/SYNC.md`](docs/SYNC.md) — 私有本地 relay、Cloudflare Tunnel、API、冲突与限制。
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — 分支流程、本地 CI 与贡献指南。
 - [`README.md`](README.md) / [`README.en.md`](README.en.md) — 西班牙语与英语 README。
 - [`CHANGELOG.md`](CHANGELOG.md) — 变更历史。
@@ -219,6 +237,18 @@ AgentVault/
 
 **MIT 许可证**（`LICENSE`）。免费开源项目：欢迎贡献、issue 与改进。没有代码签名或外部审计计划；安全性通过文档、本地测试与社区审查来验证。
 
-### 同步（计划设计）
+### 零知识同步
 
-同步将是可选的零知识方案：AgentVault 只将加密的 `.avault` 文件（以及加密附件 blob）同步到**私有本地 relay** 或指向该 relay 的 **Cloudflare Tunnel**。relay 永远不会收到主密码或密钥，只存储密文以及用于解决冲突的最小版本/etag 元数据。
+同步是可选的：AgentVault 只把加密后的 `.avault` 文件同步到**私有本地 relay** 或指向该 relay 的 **Cloudflare Tunnel**。relay 永远不会收到主密码或密钥，只保存密文和版本/etag 元数据。离线修改由客户端按项目合并（时间戳最新者胜出，包含回收站与 tombstone），并通过 `If-Match` 乐观并发上传。
+
+```bash
+# 终端 1：带 token 的私有本地 relay
+AGENTVAULT_RELAY_TOKEN="$(openssl rand -hex 32)" target/debug/agentvault-relay --bind 127.0.0.1:8787
+
+# 终端 2：配置客户端并同步
+av sync-config --relay http://127.0.0.1:8787 --auto-sync
+printf '%s' "$AGENTVAULT_RELAY_TOKEN" | av sync-config --token-stdin
+av sync
+```
+
+通过 Cloudflare Tunnel 暴露到回环之外时，务必设置 Bearer token，并建议叠加 Cloudflare Access。完整指南：[`docs/SYNC.md`](docs/SYNC.md)。应用内**设置 → 同步**可启用、每分钟自动同步或手动同步。

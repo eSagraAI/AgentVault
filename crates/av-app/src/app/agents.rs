@@ -741,6 +741,15 @@ impl AppView {
         if let Some(err) = purge_error {
             self.show_toast(err, cx);
         }
+        if self.screen == super::Screen::Unlocked
+            && self.sync_config.enabled
+            && self.sync_config.auto_sync
+            && !self.sync_busy
+            && self.session.is_some()
+            && self.clock_tick.is_multiple_of(60)
+        {
+            self.start_sync_now(cx);
+        }
         let has_totp = self.selected_item.is_some_and(|id| {
             self.session
                 .as_ref()

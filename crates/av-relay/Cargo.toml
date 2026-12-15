@@ -1,0 +1,26 @@
+[package]
+name = "av-relay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "agentvault-relay"
+path = "src/main.rs"
+
+[dependencies]
+av-sync.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+av-core.workspace = true
+tempfile.workspace = true

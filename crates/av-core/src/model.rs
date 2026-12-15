@@ -85,6 +85,9 @@ pub struct Vault {
     /// Soft-deleted items awaiting permanent deletion or restoration.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trash: Vec<TrashedItem>,
+    /// Permanent-deletion tombstones used to converge sync across devices.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tombstones: Vec<Tombstone>,
     /// Creation timestamp (UTC).
     pub created_at: DateTime<Utc>,
     /// Last modification timestamp (UTC).
@@ -107,6 +110,7 @@ impl Vault {
             name,
             items: Vec::new(),
             trash: Vec::new(),
+            tombstones: Vec::new(),
             created_at: now,
             updated_at: now,
         }
@@ -119,6 +123,15 @@ pub struct TrashedItem {
     /// The item payload, kept encrypted at rest with the vault.
     pub item: Item,
     /// When the item was moved to the trash (UTC).
+    pub deleted_at: DateTime<Utc>,
+}
+
+/// Permanent-deletion marker synchronized between devices.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Tombstone {
+    /// Identifier of the purged item.
+    pub id: Uuid,
+    /// When the item was permanently purged (UTC).
     pub deleted_at: DateTime<Utc>,
 }
 

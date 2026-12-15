@@ -3,6 +3,8 @@
 mod app;
 mod assets;
 mod i18n;
+mod mcp_remote;
+mod tailscale;
 mod theme;
 mod typing;
 mod update;

@@ -1,6 +1,6 @@
 # Seguridad de AgentVault
 
-> **Estado**: AgentVault `0.1.0` es software abierto en desarrollo activo (MIT). No existe certificación ni auditoría externa; no lo uses como única copia de credenciales críticas. Este documento define el modelo de amenazas y los invariantes que el código debe cumplir; se actualiza con cada cambio de formato, cripto o permisos.
+> **Estado**: AgentVault `0.1.1` es software abierto en desarrollo activo (MIT). No existe certificación ni auditoría externa; no lo uses como única copia de credenciales críticas. Este documento define el modelo de amenazas y los invariantes que el código debe cumplir; se actualiza con cada cambio de formato, cripto o permisos.
 
 ## 1. Modelo de amenazas
 
@@ -16,6 +16,7 @@
 | Exfiltración vía agentes | **Los agentes nunca reciben secretos**: `item_detail` redacta siempre los campos secretos y no existe ningún `AppResponse` que transporte un valor secreto. `use_secret` solo pide a la app copiar/insertar un campo tras aprobación humana y TTL; devuelve una confirmación sin valor. |
 | Fuga por portapapeles | Copia explícita (usuario o `use_secret` aprobado); los secretos se borran a los 20 s si el portapapeles sigue conteniendo el valor; aviso visible. |
 | Exposición de metadatos sensibles | `ItemSummary` y búsqueda usan solo campos no secretos; contraseñas/claves/notas/cuerpo de tarjeta no se indexan ni listan. |
+| Sync opcional | Solo se sube el envelope `.avault` cifrado y metadatos de versión/etag al relay configurado; el merge se hace en cliente con la DEK en memoria. El relay nunca recibe contraseña maestra, KEK ni plaintext. |
 
 ### Fuera de alcance (limitaciones conocidas)
 
@@ -24,7 +25,8 @@
 - **Fuga por hardware**: canal lateral, memoria congelada (cold boot) o ataques de canal lateral sobre Argon2/AEAD.
 - **Contraseña maestra débil**: la UI exige una fuerza mínima, pero la seguridad real depende de la entropía elegida por el usuario.
 - **Pérdida de la contraseña maestra**: no hay recuperación. El cifrado es zero-knowledge; perder la contraseña implica perder la bóveda.
-- **Sincronización/nube**: no existe; si se añade, tendrá su propio análisis.
+- **Relay o túnel comprometido**: un atacante con acceso al relay solo obtiene ciphertext y metadatos (`vault_id`, versión, tamaño, fechas). Sin la contraseña maestra no puede descifrar; el token bearer del relay solo protege la disponibilidad/integridad del blob.
+- **Metadatos del túnel/relay**: la URL del relay y el momento de sincronización son visibles para el operador del túnel; no se envía contenido en claro.
 - **Dependencias y toolchain**: mitigadas con dependencias mínimas, versiones fijadas y `Cargo.lock` versionado; sin auditoría formal.
 
 ## 2. Especificación criptográfica (`0.1.0`)
@@ -115,9 +117,18 @@
 - Auditoría local en `vault.audit.jsonl`: timestamp, cliente, tool, item id, resultado (`pending`, `allowed`, `denied`, `expired`, `locked`, `error`); nunca valores secretos. El historial se muestra en la UI y se limita a 200 entradas en memoria.
 - El toggle global de **Actividad de agentes** desactiva todas las operaciones salvo estado/bloqueo/generación offline.
 
+### 4.3 MCP remoto opcional (Streamable HTTP)
+
+- Por defecto el MCP solo usa stdio y el puente IPC local. El modo remoto se activa explícitamente en **Ajustes → MCP y agentes remotos** o con `agentvault-mcp --http`.
+- El listener HTTP escucha exclusivamente en `127.0.0.1:8788/mcp`. Para agentes remotos (Muse, Rockbot, etc.) se publica con `tailscale serve --https=8443` (solo tailnet) o Cloudflare Tunnel (+ Cloudflare Access recomendado).
+- Toda petición `/mcp` exige `Authorization: Bearer <token>` de 256 bits comparado en tiempo constante; sin token responde `401`. El token se guarda en `mcp.json` junto a la bóveda (`0600` en Unix) o se pasa por `AGENTVAULT_MCP_TOKEN`; nunca se registra en logs ni se usa como contraseña maestra.
+- El servidor HTTP de `rmcp` rechaza cabeceras `Origin` de navegador (mitiga DNS rebinding/CSRF). La validación de `Host` se relaja porque Tailscale y Cloudflare reescriben el hostname; el token Bearer y la ausencia de CORS son la barrera efectiva.
+- Las herramientas remotas siguen pasando por el puente IPC local y por la sesión desbloqueada de la app. `get_item` sigue redactado; `use_secret` exige aprobación humana en el equipo de la app. El modal y la auditoría usan el `clientInfo` del cliente MCP (p. ej. `Muse v1.0 (MCP HTTP remoto)`).
+- Si la app se bloquea o se cierra, el listener deja de servir operaciones de bóveda (o se apaga con el proceso). El enlace Tailscale se retira al desactivar el modo remoto o el toggle de Tailscale.
+
 ## 5. Portapapeles
 
-- La ruta por defecto de `use_secret` es **inserción directa** (`action=type`): enfoca la ventana capturada, inyecta eventos Unicode con `SendInput` y no toca el portapapeles (Windows; macOS/Linux pendientes de backend).
+- La ruta por defecto de `use_secret` es **inserción directa** (`action=type`): enfoca la ventana capturada, verifica el foco e inyecta eventos Unicode sin tocar el portapapeles. Windows usa `SendInput`; macOS usa `osascript` para reactivar el PID y `enigo` con permiso de Accesibilidad; Linux X11 usa `_NET_ACTIVE_WINDOW` + `enigo` (en Wayland sin XWayland se indica usar `action=clipboard`).
 - El portapapeles solo se usa si el usuario aprueba explícitamente `action=clipboard` o pulsa copiar en la UI.
 - `copy_value` copia el valor real aunque esté enmascarado; secretos muestran toast "Secreto copiado · se borrará en 20 s"; a los 20 s se limpia el portapapeles solo si sigue conteniendo exactamente el valor copiado.
 - Limitación: si otra app leyó el portapapeles antes de la limpieza, no hay protección posible.
@@ -139,15 +150,25 @@
 
 ## 8. Privacidad y red
 
-- Sin telemetría, sin analytics, sin comprobaciones de red, sin actualizaciones automáticas.
-- `av-core`, `av-ipc`, `av-mcp`, `av-cli` y `av-app` no realizan peticiones de red; `rmcp` está limitado a `server`, `transport-io`, `macros`, `base64`.
-- El único canal interproceso es el endpoint local del usuario.
+- Sin telemetría ni analytics.
+- La app solo hace peticiones de red si el usuario activa la comprobación de GitHub Releases o configura un relay de sync; `av-core` no abre red salvo en `av_core::sync` cuando se invoca explícitamente.
+- `av-mcp` y el puente IPC local no usan red; `rmcp` está limitado a `server`, `transport-io`, `macros`, `base64`.
+- El canal interproceso de agentes es el endpoint local del usuario (named pipe / Unix socket).
 
-## 9. Divulgación de vulnerabilidades
+## 9. Sync zero-knowledge
+
+- El relay (`agentvault-relay`) recibe únicamente el envelope `.avault` cifrado, `vault_id`, versión, SHA-256/etag, tamaño y timestamp. No parsea el payload ni tiene claves.
+- El cliente (`av-core::sync`) descarga el envelope remoto, lo descifra en memoria con la DEK de la sesión desbloqueada, fusiona por elemento (timestamp más reciente gana; papelera y tombstones incluidos), re-cifra con nonce nuevo y sube con `If-Match` optimista y reintentos acotados.
+- Si la bóveda se bloquea durante un sync en curso, la sesión devuelta por el hilo de fondo se descarta y nunca se restaura.
+- El token bearer del relay se guarda en `sync.json` con permisos `0600` en Unix o se inyecta con `AGENTVAULT_SYNC_TOKEN`; nunca se acepta como argumento de línea de comandos. No es la contraseña maestra.
+- Al exponer el relay por Cloudflare Tunnel se recomienda token largo aleatorio y, además, Cloudflare Access o política privada. El túnel debe apuntar a `127.0.0.1`.
+- Pruebas: `av-relay` cubre autenticación, conflicto de ETag y sincronización real entre dos bóvedas clonadas con edición offline, papelera y tombstone.
+
+## 10. Divulgación de vulnerabilidades
 
 Proyecto open source. Si detectas una vulnerabilidad, evita publicar detalles explotables en un issue público; usa el canal privado de seguridad del repositorio (Security Advisories) o contacta con el mantenedor con pasos de reproducción y alcance. No incluyas secretos reales en el reporte.
 
-## 10. Lista de verificación para PRs sensibles
+## 11. Lista de verificación para PRs sensibles
 
 - [ ] ¿Algún secreto puede aparecer en `Debug`, `Display`, logs, errores, stdout MCP o respuestas IPC?
 - [ ] ¿Se usa `SecretString`/`Zeroizing` para todo dato sensible nuevo?
@@ -155,3 +176,4 @@ Proyecto open source. Si detectas una vulnerabilidad, evita publicar detalles ex
 - [ ] ¿Nueva herramienta MCP? → scope mínimo, sin secretos en descripción/logs; si usa secretos, solo vía aprobación y sin devolver el valor; test de denegación y de no fuga.
 - [ ] ¿Se preserva la escritura atómica y los permisos?
 - [ ] ¿Tests sin secretos reales ni red?
+- [ ] ¿Un cambio de sync deja claro que el relay solo ve ciphertext y metadatos? ¿Los tests no envían secretos en claro ni aceptan ETags obsoletos?

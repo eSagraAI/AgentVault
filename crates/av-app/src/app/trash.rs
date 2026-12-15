@@ -329,6 +329,8 @@ fn trash_action_button(
 ) -> AnyElement {
     div()
         .id(gpui::SharedString::from(format!("{prefix}-{id}")))
+        .role(gpui::Role::Button)
+        .aria_label(label)
         .flex()
         .items_center()
         .justify_center()

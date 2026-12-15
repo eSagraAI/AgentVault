@@ -8,13 +8,24 @@ use crate::{
 };
 use av_core::{Item, ItemData, ItemKind, ItemSummary, VaultStats};
 use gpui::{
-    Animation, AnyElement, Context, Div, MouseButton, SharedString, div, ease_out_quint,
+    Animation, AnyElement, Context, Div, MouseButton, Role, SharedString, div, ease_out_quint,
     prelude::*, pulsating_between, px, rgb,
 };
 
 impl AppView {
     pub(super) fn render_shell(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(session) = self.session.as_ref() else {
+            if self.sync_busy {
+                return div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(14.0))
+                    .text_color(rgb(theme::text_soft()))
+                    .child(t("Sincronizando bóveda…", "Syncing vault…"))
+                    .into_any_element();
+            }
             return div().into_any_element();
         };
         let stats = session.stats();
@@ -546,6 +557,9 @@ impl AppView {
         let id: SharedString = id.into();
         div()
             .id(id)
+            .role(Role::Button)
+            .aria_label(filter.title())
+            .aria_selected(active)
             .flex()
             .items_center()
             .justify_center()
@@ -597,6 +611,7 @@ impl AppView {
     ) -> AnyElement {
         let active = self.selected_filter == filter;
         let id: SharedString = id.into();
+        let label: SharedString = label.into();
         let fg = if active {
             rgb(accent)
         } else {
@@ -604,6 +619,9 @@ impl AppView {
         };
         div()
             .id(id)
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .aria_selected(active)
             .flex()
             .items_center()
             .gap(px(10.0))
@@ -649,7 +667,7 @@ impl AppView {
                     })
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .child(label.into()),
+                    .child(label),
             )
             .children(count.map(|count| {
                 div()
@@ -670,6 +688,9 @@ impl AppView {
         let search_active = self.active_field == Some(Field::Search);
         let mut search = components::input_shell(search_active, false)
             .id("search-input")
+            .role(Role::TextInput)
+            .aria_label(t("Buscar en la bóveda", "Search the vault"))
+            .aria_placeholder(t("Buscar en la bóveda…", "Search the vault…"))
             .h(px(40.0))
             .flex_1()
             .min_w(px(140.0))

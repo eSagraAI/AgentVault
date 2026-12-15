@@ -582,6 +582,9 @@ fn modal_field(
 
     let shell = components::input_shell(active, false)
         .id(gpui::ElementId::Name(id.into()))
+        .role(gpui::Role::TextInput)
+        .aria_label(label)
+        .aria_placeholder(placeholder)
         .cursor(CursorStyle::IBeam)
         .when(multiline, |element| {
             element.h(px(96.0)).items_start().py(px(10.0))

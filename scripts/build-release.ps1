@@ -20,13 +20,13 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $stage "docs") -Force | Out-Null
 
-foreach ($bin in @("agentvault.exe", "agentvault-mcp.exe", "av.exe")) {
+foreach ($bin in @("agentvault.exe", "agentvault-mcp.exe", "av.exe", "agentvault-relay.exe")) {
     Copy-Item (Join-Path $root "target\release\$bin") (Join-Path $stage $bin)
 }
 foreach ($doc in @("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "README.en.md", "README.zh-CN.md", "CHANGELOG.md")) {
     Copy-Item (Join-Path $root $doc) (Join-Path $stage $doc)
 }
-foreach ($doc in @("SECURITY.md", "MCP.md")) {
+foreach ($doc in @("SECURITY.md", "MCP.md", "SYNC.md")) {
     Copy-Item (Join-Path $root "docs\$doc") (Join-Path $stage "docs\$doc")
 }
 

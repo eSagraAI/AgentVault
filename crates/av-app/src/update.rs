@@ -3,11 +3,12 @@
 //! Network access only happens when the user enables update checks (default
 //! on) or presses "Check for updates". Assets are downloaded from the official
 //! repository and verified against the release `SHA256SUMS.txt` before launch.
+#[cfg(target_os = "windows")]
+use std::process::Command;
 use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use sha2::{Digest, Sha256};

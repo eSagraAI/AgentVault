@@ -6,7 +6,7 @@ use crate::theme::MotionExt as _;
 
 use av_core::{LanguagePreference, ThemePreference};
 use gpui::{
-    Animation, AnyElement, ClickEvent, Context, CursorStyle, MouseButton, SharedString, div,
+    Animation, AnyElement, ClickEvent, Context, CursorStyle, MouseButton, Role, SharedString, div,
     ease_out_quint, prelude::*, px, rgb,
 };
 use zeroize::{Zeroize, Zeroizing};
@@ -620,6 +620,116 @@ impl AppView {
         cx.notify();
     }
 
+    fn persist_sync_config(&mut self, cx: &mut Context<Self>) {
+        if let Err(err) = av_core::save_sync_config(&self.sync_config_path, &self.sync_config) {
+            self.sync_status = Some(format!(
+                "{}: {err}",
+                t("Error de configuración de sync", "Sync config error")
+            ));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_sync_enabled_pref(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.sync_config.enabled = enabled;
+        if !enabled {
+            self.sync_config.auto_sync = false;
+        }
+        self.persist_sync_config(cx);
+    }
+
+    pub(crate) fn set_sync_auto_pref(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.sync_config.auto_sync = enabled;
+        if enabled {
+            self.sync_config.enabled = true;
+        }
+        self.persist_sync_config(cx);
+    }
+
+    pub(crate) fn start_sync_now(&mut self, cx: &mut Context<Self>) {
+        if self.sync_busy {
+            return;
+        }
+        if !self.sync_config.enabled {
+            self.sync_status = Some(
+                t(
+                    "Activa la sincronización antes de sincronizar.",
+                    "Enable sync before syncing.",
+                )
+                .to_string(),
+            );
+            cx.notify();
+            return;
+        }
+        let Some(mut session) = self.session.take() else {
+            self.sync_status = Some(
+                t(
+                    "La bóveda debe estar desbloqueada para sincronizar.",
+                    "The vault must be unlocked to sync.",
+                )
+                .to_string(),
+            );
+            cx.notify();
+            return;
+        };
+        self.sync_busy = true;
+        self.sync_status = None;
+        let config = self.sync_config.clone();
+        cx.spawn(async move |this, cx| {
+            let (session, result) = cx
+                .background_executor()
+                .spawn(async move {
+                    let result =
+                        av_core::sync_vault(&mut session, &config).map_err(|err| err.to_string());
+                    (session, result)
+                })
+                .await;
+            this.update(cx, |app, cx| {
+                app.sync_busy = false;
+                if app.screen != super::Screen::Unlocked || app.quitting {
+                    // Locked while a background sync was in flight: drop the
+                    // returned session instead of resurrecting unlocked state.
+                    drop(session);
+                    cx.notify();
+                    return;
+                }
+                app.session = Some(session);
+                match result {
+                    Ok(report) => {
+                        app.sync_status = Some(if report.pushed || report.pulled {
+                            format!(
+                                "{} · rev {}",
+                                t("Sincronizado", "Synced"),
+                                report.remote_version
+                            )
+                        } else {
+                            t("Sin cambios", "Up to date").to_string()
+                        });
+                        if let Some(id) = app.selected_item
+                            && app
+                                .session
+                                .as_ref()
+                                .is_some_and(|session| session.item(id).is_none())
+                        {
+                            app.selected_item = None;
+                            app.reveal_current = false;
+                        }
+                    }
+                    Err(err) => {
+                        app.sync_status = Some(format!(
+                            "{}: {err}",
+                            t("Error de sincronización", "Sync error")
+                        ));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(crate) fn set_auto_update_pref(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.preferences.auto_update = enabled;
         self.persist_preferences(cx);
@@ -788,6 +898,7 @@ impl AppView {
                     ),
                     toggle_switch(
                         "pref-reduce-motion",
+                        t("Reducir movimiento", "Reduce motion"),
                         prefs.reduce_motion,
                         cx.listener(|this, _, _, cx| {
                             this.set_reduce_motion_pref(!this.preferences.reduce_motion, cx)
@@ -900,6 +1011,7 @@ impl AppView {
                     Some(keychain_description.to_string()),
                     toggle_switch(
                         "pref-keychain",
+                        t("Llavero del sistema", "System keychain"),
                         prefs.keychain_unlock,
                         cx.listener(|this, _, _, cx| {
                             this.set_keychain_pref(!this.preferences.keychain_unlock, cx)
@@ -981,6 +1093,10 @@ impl AppView {
                     ),
                     toggle_switch(
                         "pref-background",
+                        t(
+                            "Seguir en segundo plano al cerrar",
+                            "Keep running in background on close",
+                        ),
                         prefs.background_on_close,
                         cx.listener(|this, _, _, cx| {
                             this.set_background_on_close_pref(
@@ -1039,6 +1155,7 @@ impl AppView {
                 ),
                 toggle_switch(
                     "pref-check-updates",
+                    t("Buscar actualizaciones", "Check for updates"),
                     prefs.check_updates,
                     cx.listener(|this, _, _, cx| {
                         this.set_check_updates_pref(!this.preferences.check_updates, cx)
@@ -1056,6 +1173,7 @@ impl AppView {
                 ),
                 toggle_switch(
                     "pref-auto-update",
+                    t("Instalar automáticamente", "Install automatically"),
                     prefs.auto_update,
                     cx.listener(|this, _, _, cx| {
                         this.set_auto_update_pref(!this.preferences.auto_update, cx)
@@ -1073,6 +1191,69 @@ impl AppView {
 
         let updates = pref_section(t("ACTUALIZACIONES", "UPDATES"), update_rows);
 
+        let sync_status = if self.sync_busy {
+            t("Sincronizando…", "Syncing…").to_string()
+        } else {
+            self.sync_status
+                .clone()
+                .unwrap_or_else(|| t("Sin sincronizar", "Not synced yet").to_string())
+        };
+        let sync_section = pref_section(
+            t("SINCRONIZACIÓN", "SYNC"),
+            vec![
+                pref_row(
+                    t("Sync cifrado", "Encrypted sync").to_string(),
+                    Some(
+                        t(
+                            "Solo viaja el archivo .avault cifrado; el relay nunca ve la contraseña maestra. Cambia relay o token con `av sync-config`.",
+                            "Only the encrypted .avault file leaves the device; the relay never sees the master password. Change relay or token with `av sync-config`.",
+                        )
+                        .to_string(),
+                    ),
+                    toggle_switch(
+                        "pref-sync-enabled",
+                        t("Sincronización cifrada", "Encrypted sync"),
+                        self.sync_config.enabled,
+                        cx.listener(|this, _, _, cx| {
+                            this.set_sync_enabled_pref(!this.sync_config.enabled, cx)
+                        }),
+                    ),
+                ),
+                pref_row(
+                    t("Relay", "Relay").to_string(),
+                    Some(format!("{} · {sync_status}", self.sync_config.relay_url)),
+                    action_button(
+                        "sync-now",
+                        if self.sync_busy {
+                            t("Sincronizando…", "Syncing…")
+                        } else {
+                            t("Sincronizar ahora", "Sync now")
+                        },
+                        cx.listener(|this, _, _, cx| this.start_sync_now(cx)),
+                    ),
+                ),
+                pref_row(
+                    t("Sincronización automática", "Automatic sync").to_string(),
+                    Some(
+                        t(
+                            "Cada minuto mientras la bóveda esté desbloqueada.",
+                            "Every minute while the vault is unlocked.",
+                        )
+                        .to_string(),
+                    ),
+                    toggle_switch(
+                        "pref-sync-auto",
+                        t("Sincronización automática", "Automatic sync"),
+                        self.sync_config.auto_sync,
+                        cx.listener(|this, _, _, cx| {
+                            this.set_sync_auto_pref(!this.sync_config.auto_sync, cx)
+                        }),
+                    ),
+                ),
+            ],
+        );
+
+        let mcp_section = self.render_mcp_settings(cx);
         let card = div()
             .id("settings-card")
             .w_full()
@@ -1163,6 +1344,8 @@ impl AppView {
                     .child(appearance)
                     .child(security)
                     .child(general)
+                    .child(sync_section)
+                    .child(mcp_section)
                     .child(data)
                     .child(updates),
             )
@@ -1205,7 +1388,7 @@ impl AppView {
     }
 }
 
-fn pref_section(label: &'static str, rows: Vec<AnyElement>) -> AnyElement {
+pub(super) fn pref_section(label: &'static str, rows: Vec<AnyElement>) -> AnyElement {
     div()
         .flex()
         .flex_col()
@@ -1225,7 +1408,11 @@ fn pref_section(label: &'static str, rows: Vec<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
-fn pref_row(title: String, description: Option<String>, control: AnyElement) -> AnyElement {
+pub(super) fn pref_row(
+    title: String,
+    description: Option<String>,
+    control: AnyElement,
+) -> AnyElement {
     div()
         .flex()
         .items_center()
@@ -1261,14 +1448,18 @@ fn pref_row(title: String, description: Option<String>, control: AnyElement) -> 
         .into_any_element()
 }
 
-fn choice_pill(
+pub(super) fn choice_pill(
     id: &'static str,
     label: impl Into<SharedString>,
     active: bool,
     on_click: impl Fn(&ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
+    let label: SharedString = label.into();
     div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .aria_selected(active)
         .flex()
         .items_center()
         .justify_center()
@@ -1296,17 +1487,20 @@ fn choice_pill(
         .cursor_pointer()
         .hover(|style| style.bg(theme::tint(0.08)))
         .on_click(on_click)
-        .child(label.into())
+        .child(label)
         .into_any_element()
 }
 
-fn action_button(
+pub(super) fn action_button(
     id: &'static str,
     label: impl Into<SharedString>,
     on_click: impl Fn(&ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
+    let label: SharedString = label.into();
     div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
         .flex()
         .items_center()
         .justify_center()
@@ -1322,17 +1516,21 @@ fn action_button(
         .cursor_pointer()
         .hover(|style| style.bg(theme::tint(0.10)))
         .on_click(on_click)
-        .child(label.into())
+        .child(label)
         .into_any_element()
 }
 
-fn toggle_switch(
+pub(super) fn toggle_switch(
     id: &'static str,
+    label: impl Into<SharedString>,
     active: bool,
     on_click: impl Fn(&ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
     div()
         .id(id)
+        .role(Role::Switch)
+        .aria_label(label.into())
+        .aria_toggled(gpui::Toggled::from(active))
         .flex()
         .items_center()
         .w(px(42.0))

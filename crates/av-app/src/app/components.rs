@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use av_core::ItemKind;
 use gpui::{
-    Animation, AnyElement, App, ClickEvent, Div, Rgba, SharedString, Svg, Transformation, Window,
-    div, img, percentage, prelude::*, px, rgb, svg,
+    Animation, AnyElement, App, ClickEvent, Div, Rgba, Role, SharedString, Svg, Transformation,
+    Window, div, img, percentage, prelude::*, px, rgb, svg,
 };
 
 use crate::theme;
@@ -34,14 +34,14 @@ pub(crate) fn input_shell(active: bool, error: bool) -> Div {
         .h(px(50.0))
         .px(px(14.0))
         .rounded(px(14.0))
-        .bg(theme::tint(if active { 0.065 } else { 0.035 }))
+        .bg(theme::field_bg(active))
         .border_1()
         .border_color(if error {
             theme::alpha(theme::danger(), 0.66)
         } else if active {
             theme::alpha(theme::mint(), 0.68)
         } else {
-            theme::tint(0.08)
+            theme::field_border()
         })
         .when(active, |element| {
             element.shadow(vec![theme::glow(theme::mint(), 0.16)])
@@ -73,7 +73,9 @@ pub(crate) fn icon_button(
 ) -> AnyElement {
     let id: SharedString = id.into();
     div()
-        .id(id)
+        .id(id.clone())
+        .role(Role::Button)
+        .aria_label(id)
         .flex()
         .items_center()
         .justify_center()
@@ -102,6 +104,8 @@ pub(crate) fn primary_button(
 
     let base = div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
         .flex()
         .items_center()
         .justify_center()
@@ -153,8 +157,11 @@ pub(crate) fn ghost_button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let id: SharedString = id.into();
+    let label: SharedString = label.into();
     div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
         .flex()
         .items_center()
         .justify_center()
@@ -168,7 +175,7 @@ pub(crate) fn ghost_button(
         .hover(|style| style.bg(theme::tint(0.06)).text_color(rgb(theme::text())))
         .active(|style| style.opacity(0.78))
         .on_click(on_click)
-        .child(label.into())
+        .child(label)
         .into_any_element()
 }
 

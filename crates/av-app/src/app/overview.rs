@@ -544,10 +544,7 @@ impl AppView {
                             .text_size(px(12.5))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
                             .text_color(rgb(theme::text()))
-                            .child(t(
-                                "Copiar configuración MCP",
-                                "Copy MCP configuration",
-                            )),
+                            .child(t("Copiar prompt MCP", "Copy MCP prompt")),
                     ),
             )
             .into_any_element()
