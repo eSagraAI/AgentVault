@@ -6,6 +6,7 @@ Todos los cambios notables de AgentVault se documentan aquí. Formato basado en 
 
 ### Added
 
+- **Vídeo de lanzamiento**: proyecto Remotion en `marketing-video/` que recrea la interfaz de AgentVault con React/SVG/CSS (sin grabaciones de pantalla) y genera `assets/video/agentvault-launch.mp4` (40 s, 1920×1080, 30 fps, H.264 + AAC, inglés, sin voz en off) con póster `assets/video/agentvault-launch-poster.jpg`, banda sonora electrónica cinematográfica original sincronizada con un drop en la aprobación y embebido en `README.md`, `README.en.md` y `README.zh-CN.md`.
 - **Bandeja del sistema al cerrar**: con **Seguir en segundo plano al cerrar** activo, cerrar la ventana oculta AgentVault en la bandeja del sistema con menú localizado **Abrir AgentVault / Salir de AgentVault**; clic izquierdo o doble clic restaura la ventana. Si la bandeja no está disponible, se mantiene el comportamiento de minimizar con aviso.
 
 ## [0.1.1] - 2026-12-15

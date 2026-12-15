@@ -35,3 +35,8 @@ desktop.ini
 *.log
 lcov.info
 coverage/
+
+# Marketing video
+/marketing-video/node_modules/
+/marketing-video/out/
+/marketing-video/.remotion/

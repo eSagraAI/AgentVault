@@ -2,6 +2,14 @@
   <img src="assets/branding/agentvault-banner-zh-CN.png" alt="AgentVault — 你的保险库。为你，也为你的智能体。" width="880">
 </div>
 
+<div align="center">
+  <a href="assets/video/agentvault-launch.mp4">
+    <img src="assets/video/agentvault-launch-poster.jpg" alt="AgentVault 发布影片（40 秒）" width="880">
+  </a>
+  <br>
+  <a href="assets/video/agentvault-launch.mp4"><strong>▶ 观看发布影片（40 秒）</strong></a>
+</div>
+
 # AgentVault
 
 [Español](README.md) · [English](README.en.md) · **简体中文**
