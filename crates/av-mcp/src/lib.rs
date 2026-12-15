@@ -11,6 +11,9 @@
 //! `use_secret` only asks the desktop app to copy or insert a secret after
 //! explicit time-limited user approval and returns a confirmation.
 
+/// Optional remote Streamable HTTP transport.
+pub mod http;
+
 use std::path::Path;
 
 use av_core::{
@@ -19,10 +22,11 @@ use av_core::{
 };
 use av_ipc::{AppError, AppRequest, AppResponse, ItemDetail, SecretAction, transport::IpcClient};
 use rmcp::{
-    ErrorData as McpError, Json, ServerHandler,
+    ErrorData as McpError, Json, RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{Implementation, ServerCapabilities, ServerConfig},
     schemars::{self, JsonSchema},
+    service::RequestContext,
     tool, tool_handler, tool_router,
 };
 use serde::{Deserialize, Serialize};
@@ -386,17 +390,20 @@ fn response_error(error: AppError) -> McpError {
     McpError::internal_error(format!("{}: {}", error.code, error.message), None)
 }
 
-fn call_bridge(request: AppRequest) -> Result<AppResponse, McpError> {
+fn call_bridge(request: AppRequest, agent_name: &str) -> Result<AppResponse, McpError> {
     let endpoint = av_ipc::endpoint_name();
-    let response = IpcClient::call(&endpoint, &client_name(), &request).map_err(bridge_error)?;
+    let response = IpcClient::call(&endpoint, agent_name, &request).map_err(bridge_error)?;
     match response {
         AppResponse::Error(error) => Err(response_error(error)),
         other => Ok(other),
     }
 }
 
-async fn call_bridge_blocking(request: AppRequest) -> Result<AppResponse, McpError> {
-    tokio::task::spawn_blocking(move || call_bridge(request))
+async fn call_bridge_blocking(
+    request: AppRequest,
+    agent_name: String,
+) -> Result<AppResponse, McpError> {
+    tokio::task::spawn_blocking(move || call_bridge(request, &agent_name))
         .await
         .map_err(|err| McpError::internal_error(format!("bridge task failed: {err}"), None))?
 }
@@ -405,11 +412,37 @@ async fn call_bridge_blocking(request: AppRequest) -> Result<AppResponse, McpErr
 #[derive(Clone)]
 pub struct AgentVaultServer {
     tool_router: ToolRouter<Self>,
+    remote: bool,
 }
 
 impl Default for AgentVaultServer {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl AgentVaultServer {
+    fn client_label(&self, context: &RequestContext<RoleServer>) -> String {
+        let base = context
+            .client_info()
+            .and_then(|info| {
+                let name: String = info.name.trim().chars().take(64).collect();
+                if name.is_empty() {
+                    return None;
+                }
+                let version: String = info.version.trim().chars().take(24).collect();
+                Some(if version.is_empty() {
+                    name
+                } else {
+                    format!("{name} v{version}")
+                })
+            })
+            .unwrap_or_else(client_name);
+        if self.remote {
+            format!("{base} (MCP HTTP remoto)")
+        } else {
+            base
+        }
     }
 }
 
@@ -419,6 +452,15 @@ impl AgentVaultServer {
     pub fn new() -> Self {
         Self {
             tool_router: Self::tool_router(),
+            remote: false,
+        }
+    }
+
+    /// Creates a server instance exposed through the remote HTTP transport.
+    pub fn remote() -> Self {
+        Self {
+            tool_router: Self::tool_router(),
+            remote: true,
         }
     }
 
@@ -432,12 +474,12 @@ impl AgentVaultServer {
         name = "vault_status",
         description = "Report whether an AgentVault vault file exists at the configured path and whether an unlocked desktop session is available for agent queries. Does not reveal secrets."
     )]
-    pub fn vault_status(&self) -> Json<VaultStatusOutput> {
+    pub fn vault_status(&self, context: RequestContext<RoleServer>) -> Json<VaultStatusOutput> {
         let path = resolve_vault_path();
         let mut output = vault_status_for_path(&path);
         if let Ok(AppResponse::Status(status)) = IpcClient::call(
             &av_ipc::endpoint_name(),
-            &client_name(),
+            &self.client_label(&context),
             &AppRequest::Status,
         ) {
             output.vault_exists = status.vault_exists;
@@ -524,12 +566,17 @@ impl AgentVaultServer {
     pub async fn search_items(
         &self,
         Parameters(args): Parameters<SearchItemsArgs>,
+        context: RequestContext<RoleServer>,
     ) -> Result<Json<SearchItemsOutput>, McpError> {
         let limit = args.limit.unwrap_or(20).clamp(1, 50) as usize;
-        let response = call_bridge_blocking(AppRequest::SearchItems {
-            query: args.query.unwrap_or_default(),
-            limit: Some(limit),
-        })
+        let agent = self.client_label(&context);
+        let response = call_bridge_blocking(
+            AppRequest::SearchItems {
+                query: args.query.unwrap_or_default(),
+                limit: Some(limit),
+            },
+            agent,
+        )
         .await?;
         let AppResponse::Items(items) = response else {
             return Err(McpError::internal_error(
@@ -552,12 +599,17 @@ impl AgentVaultServer {
     pub async fn list_items(
         &self,
         Parameters(args): Parameters<SearchItemsArgs>,
+        context: RequestContext<RoleServer>,
     ) -> Result<Json<SearchItemsOutput>, McpError> {
         let limit = args.limit.unwrap_or(20).clamp(1, 50) as usize;
-        let response = call_bridge_blocking(AppRequest::SearchItems {
-            query: String::new(),
-            limit: Some(limit),
-        })
+        let agent = self.client_label(&context);
+        let response = call_bridge_blocking(
+            AppRequest::SearchItems {
+                query: String::new(),
+                limit: Some(limit),
+            },
+            agent,
+        )
         .await?;
         let AppResponse::Items(items) = response else {
             return Err(McpError::internal_error(
@@ -580,8 +632,10 @@ impl AgentVaultServer {
     pub async fn get_item(
         &self,
         Parameters(args): Parameters<GetItemArgs>,
+        context: RequestContext<RoleServer>,
     ) -> Result<Json<GetItemOutput>, McpError> {
-        let response = call_bridge_blocking(AppRequest::GetItem { id: args.id }).await?;
+        let agent = self.client_label(&context);
+        let response = call_bridge_blocking(AppRequest::GetItem { id: args.id }, agent).await?;
         let AppResponse::Item(detail) = response else {
             return Err(McpError::internal_error(
                 "unexpected bridge response for get_item",
@@ -600,7 +654,9 @@ impl AgentVaultServer {
     pub async fn use_secret(
         &self,
         Parameters(args): Parameters<UseSecretArgs>,
+        context: RequestContext<RoleServer>,
     ) -> Result<Json<SecretUsedOutput>, McpError> {
+        let agent = self.client_label(&context);
         let action = match args.action.as_deref() {
             None | Some("type") => SecretAction::Type,
             Some("clipboard") => SecretAction::Clipboard,
@@ -613,12 +669,15 @@ impl AgentVaultServer {
                 ));
             }
         };
-        let response = call_bridge_blocking(AppRequest::UseSecret {
-            id: args.id,
-            field: args.field,
-            reason: args.reason,
-            action,
-        })
+        let response = call_bridge_blocking(
+            AppRequest::UseSecret {
+                id: args.id,
+                field: args.field,
+                reason: args.reason,
+                action,
+            },
+            agent,
+        )
         .await?;
         let AppResponse::SecretUsed {
             id,
@@ -653,8 +712,12 @@ impl AgentVaultServer {
         name = "vault_health",
         description = "Return aggregate password health metrics (weak, reused, old, missing TOTP, score) without exposing any secrets. Requires an unlocked AgentVault Desktop session."
     )]
-    pub async fn vault_health(&self) -> Result<Json<VaultHealthOutput>, McpError> {
-        let response = call_bridge_blocking(AppRequest::VaultHealth).await?;
+    pub async fn vault_health(
+        &self,
+        context: RequestContext<RoleServer>,
+    ) -> Result<Json<VaultHealthOutput>, McpError> {
+        let agent = self.client_label(&context);
+        let response = call_bridge_blocking(AppRequest::VaultHealth, agent).await?;
         let AppResponse::Health(report) = response else {
             return Err(McpError::internal_error(
                 "unexpected bridge response for vault_health",

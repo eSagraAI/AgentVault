@@ -1,8 +1,13 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 mod app;
 mod assets;
 mod i18n;
+mod mcp_remote;
+mod tailscale;
 mod theme;
 mod typing;
+mod update;
 
 use std::borrow::Cow;
 

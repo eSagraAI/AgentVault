@@ -8,8 +8,9 @@ use std::{
 
 use av_core::{
     ImportResult, PassphraseOptions, PasswordOptions, VaultSession, export_csv, export_vault_json,
-    generate_passphrase, generate_password, import_1password_csv, import_bitwarden_csv,
-    import_bitwarden_json, import_csv, import_vault_json, resolve_vault_path,
+    generate_passphrase, generate_password, import_1password_csv, import_1pux,
+    import_bitwarden_csv, import_bitwarden_json, import_csv, import_vault_json, load_sync_config,
+    resolve_vault_path, save_sync_config, sync_config_path, sync_vault,
 };
 use av_ipc::{AppRequest, AppResponse, VaultStatusPayload, transport::IpcClient};
 
@@ -23,9 +24,12 @@ USO:
   av generate --passphrase [--words N] [--capitalize] [--number] [--json]
   av doctor
   av mcp-config [--vault PATH]
-  av import <bitwarden-json|bitwarden-csv|1password-csv|agentvault-json|csv> <FILE> [--vault PATH] [--password-stdin]
+  av import <1pux|bitwarden-json|bitwarden-csv|1password-csv|agentvault-json|csv> <FILE> [--vault PATH] [--password-stdin]
   av export <json|csv> <FILE> [--vault PATH] [--force] [--password-stdin]
   av change-password [--vault PATH] [--password-stdin]
+  av sync [--vault PATH] [--password-stdin] [--json]
+  av sync-config [--vault PATH] [--relay URL] [--enable|--disable]
+                 [--auto-sync|--no-auto-sync] [--token-stdin] [--clear-token]
   av help | --help | -h
   av version | --version | -V
 
@@ -69,6 +73,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "import" => cmd_import(rest),
         "export" => cmd_export(rest),
         "change-password" => cmd_change_password(rest),
+        "sync" => cmd_sync(rest),
+        "sync-config" => cmd_sync_config(rest),
         other => Err(format!("comando desconocido '{other}'. Ejecuta `av help`.")),
     }
 }
@@ -359,15 +365,21 @@ fn cmd_import(args: &[String]) -> Result<ExitCode, String> {
     }
     let format = positional[0].to_ascii_lowercase();
     let file = Path::new(positional[1]);
-    let text = std::fs::read_to_string(file)
-        .map_err(|err| format!("no se pudo leer {}: {err}", file.display()))?;
-    let result: ImportResult = match format.as_str() {
-        "bitwarden-json" => import_bitwarden_json(&text),
-        "bitwarden-csv" => import_bitwarden_csv(&text),
-        "1password-csv" | "onepassword-csv" => import_1password_csv(&text),
-        "agentvault-json" => import_vault_json(&text),
-        "csv" | "generic-csv" => import_csv(&text),
-        other => return Err(format!("formato de importación desconocido: {other}")),
+    let bytes =
+        std::fs::read(file).map_err(|err| format!("no se pudo leer {}: {err}", file.display()))?;
+    let result: ImportResult = if format == "1pux" {
+        import_1pux(&bytes)
+    } else {
+        let text = String::from_utf8(bytes)
+            .map_err(|_| format!("{} no es un archivo de texto UTF-8", file.display()))?;
+        match format.as_str() {
+            "bitwarden-json" => import_bitwarden_json(&text),
+            "bitwarden-csv" => import_bitwarden_csv(&text),
+            "1password-csv" | "onepassword-csv" => import_1password_csv(&text),
+            "agentvault-json" => import_vault_json(&text),
+            "csv" | "generic-csv" => import_csv(&text),
+            other => return Err(format!("formato de importación desconocido: {other}")),
+        }
     }
     .map_err(|err| err.to_string())?;
 
@@ -426,6 +438,144 @@ fn cmd_export(args: &[String]) -> Result<ExitCode, String> {
         "Aviso: {} contiene secretos en texto plano. Guárdalo en un lugar seguro y bórralo cuando termines.",
         file.display()
     );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_sync_config(args: &[String]) -> Result<ExitCode, String> {
+    let path = vault_path(args);
+    let config_path = sync_config_path(&path);
+    let mut config = load_sync_config(&config_path)
+        .map_err(|err| err.to_string())?
+        .unwrap_or_default();
+    let mut changed = false;
+
+    if let Some(relay) = flag_value(args, "--relay") {
+        config.relay_url = relay;
+        config.enabled = true;
+        changed = true;
+    }
+    if has_flag(args, "--enable") {
+        config.enabled = true;
+        changed = true;
+    }
+    if has_flag(args, "--disable") {
+        config.enabled = false;
+        changed = true;
+    }
+    if has_flag(args, "--auto-sync") {
+        config.auto_sync = true;
+        changed = true;
+    }
+    if has_flag(args, "--no-auto-sync") {
+        config.auto_sync = false;
+        changed = true;
+    }
+    if has_flag(args, "--clear-token") {
+        config.token = None;
+        changed = true;
+    }
+    if has_flag(args, "--token-stdin") {
+        let mut line = String::new();
+        std::io::stdin()
+            .lock()
+            .read_line(&mut line)
+            .map_err(|err| format!("no se pudo leer el token de stdin: {err}"))?;
+        let token = line.trim().to_string();
+        config.token = (!token.is_empty()).then_some(token);
+        changed = true;
+    }
+
+    if changed {
+        save_sync_config(&config_path, &config).map_err(|err| err.to_string())?;
+    }
+    if has_flag(args, "--json") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "path": config_path.to_string_lossy(),
+                "enabled": config.enabled,
+                "relay_url": config.relay_url,
+                "auto_sync": config.auto_sync,
+                "token_configured": config.token.is_some(),
+            }))
+            .map_err(|err| err.to_string())?
+        );
+    } else {
+        println!("Configuración de sync: {}", config_path.display());
+        println!(
+            "Estado: {}",
+            if config.enabled {
+                "activado"
+            } else {
+                "desactivado"
+            }
+        );
+        println!("Relay: {}", config.relay_url);
+        println!(
+            "Sync automático: {}",
+            if config.auto_sync { "sí" } else { "no" }
+        );
+        println!(
+            "Token: {}",
+            if config.token.is_some() {
+                "configurado (redactado)"
+            } else {
+                "no configurado"
+            }
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_sync(args: &[String]) -> Result<ExitCode, String> {
+    let path = vault_path(args);
+    let config_path = sync_config_path(&path);
+    let Some(mut config) = load_sync_config(&config_path).map_err(|err| err.to_string())? else {
+        return Err(format!(
+            "no existe {}; configúralo con `av sync-config --relay URL`",
+            config_path.display()
+        ));
+    };
+    if let Some(relay) = flag_value(args, "--relay") {
+        config.relay_url = relay;
+        config.enabled = true;
+    }
+    if !config.enabled {
+        return Err(
+            "la sincronización está desactivada; usa `av sync-config --enable`".to_string(),
+        );
+    }
+    let master = read_password("Contraseña maestra: ", has_flag(args, "--password-stdin"))?;
+    let mut session = VaultSession::open(&path, &master).map_err(|err| err.to_string())?;
+    let report = sync_vault(&mut session, &config).map_err(|err| err.to_string())?;
+    if has_flag(args, "--json") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "pushed": report.pushed,
+                "pulled": report.pulled,
+                "merged_items": report.merged_items,
+                "remote_version": report.remote_version,
+                "etag": report.etag,
+            }))
+            .map_err(|err| err.to_string())?
+        );
+    } else {
+        println!(
+            "Sync completado · revisión remota {} · {} · {}",
+            report.remote_version,
+            if report.pushed {
+                "subido"
+            } else {
+                "sin subir cambios"
+            },
+            if report.pulled {
+                format!("{} cambios fusionados", report.merged_items)
+            } else {
+                "sin cambios remotos".to_string()
+            }
+        );
+    }
     Ok(ExitCode::SUCCESS)
 }
 

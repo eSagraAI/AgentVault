@@ -9,7 +9,7 @@
 **Bóveda de contraseñas y secretos local-first, zero-knowledge y Agent-First.**
 Aplicación de escritorio nativa en **Rust + GPUI**, con un **servidor MCP local** para que tus agentes consulten la bóveda y pidan usar secretos **sin verlos nunca**.
 
-> **Estado: `0.1.0` · alpha abierta.** Proyecto open source bajo licencia MIT. Está en desarrollo activo: no lo uses todavía como única copia de credenciales críticas.
+> **Estado: `0.1.1` · alpha abierta.** Proyecto open source bajo licencia MIT. Está en desarrollo activo: no lo uses todavía como única copia de credenciales críticas.
 
 ---
 
@@ -33,7 +33,7 @@ Principios de diseño:
 
 ---
 
-## Estado actual (`0.1.0`)
+## Estado actual (`0.1.1`)
 
 | Área | Incluido |
 | --- | --- |
@@ -41,20 +41,22 @@ Principios de diseño:
 | **Herramientas** (`av-core`) | Generador de contraseñas CSPRNG, generador de passphrases con wordlist BIP-39 embebida, TOTP RFC 6238 (SHA-1/256/512), informe de salud local, import/export JSON/CSV, Bitwarden JSON/CSV y 1Password CSV. |
 | **Protocolo local** (`av-ipc`) | Contrato newline-delimited JSON, handshake, scopes (`vault_status`, `vault_search`, `secret_use`, `vault_write`), transporte local (named pipe en Windows / Unix socket) y DTOs que **nunca incluyen secretos**. |
 | **MCP local** (`av-mcp`) | Servidor stdio sobre `rmcp 3.14`. Herramientas: `vault_status`, `search_items`, `list_items`, `get_item` (siempre redactado), `use_secret` (aprobación + inserción directa o portapapeles, sin valor), `vault_health`, `generate_password`, `generate_passphrase`. |
+| **MCP remoto** (`av-mcp`) | Streamable HTTP en `127.0.0.1:8788/mcp` con token Bearer obligatorio para agentes como Muse o Rockbot vía Tailscale o Cloudflare Tunnel; **Ajustes → MCP y agentes remotos** con modo Local/Remoto, creación automática de enlace `tailscale serve --https=8443`, copia de URL/token/comando y un prompt completo ES/EN (MCP + sync) y control global de agentes. |
 | **Desktop** (`av-app`) | Onboarding/desbloqueo, Resumen con salud local, búsqueda/filtros, detalle con revelado solo para el usuario, favorito, edición/borrado con confirmación, alta de los 6 tipos, TOTP con cuenta atrás, **generador** (contraseñas y frases), **command palette (Ctrl+K)**, **Ajustes** con cambio de contraseña maestra, modal de **aprobación de agentes** con permisos acotados, pantalla **Actividad de agentes** con historial y grants, e **interfaz en español e inglés** detectada automáticamente por el idioma del sistema (con selector manual en la barra lateral). |
-| **CLI** (`av-cli`) | Binario `av`: `status`, `lock`, `generate`, `doctor`, `mcp-config`, `import`, `export`, `change-password`. Sin contraseñas por argumento. |
+| **CLI** (`av-cli`) | Binario `av`: `status`, `lock`, `generate`, `doctor`, `mcp-config`, `import`, `export`, `change-password`, `sync`, `sync-config`. Sin contraseñas por argumento. |
+| **Sync zero-knowledge** (`av-sync`, `av-relay`) | Relay local privado (`agentvault-relay`) o detrás de Cloudflare Tunnel; solo viaja el `.avault` cifrado con ETag optimista, token bearer y merge en cliente por timestamp, papelera y tombstones. Auto-sync y botón en Ajustes. |
 | **Automatización local** (`xtask`) | `cargo xtask ci` (fmt + clippy + tests), perfiles `dev` y `release`, hooks opcionales. Sin GitHub Actions. |
 | **Documentación** | README, seguridad, MCP, contribución, changelog, licencia y plantillas de issue/PR. |
 
-Hoja de ruta posterior a `0.1.0`: import 1PUX, asistente de mapeo CSV en UI, papelera con TTL, auto-bloqueo configurable, preferencias de tema/movimiento, accesibilidad nativa, tests de UI, keychain del SO, inserción directa en macOS/Linux y sync opcional zero-knowledge mediante **relay local privado** o **Cloudflare Tunnel** (el servidor solo almacena blobs cifrados; nunca claves ni secretos en claro).
+Incluido en `0.1.1`: import 1PUX, asistente de mapeo CSV en UI, papelera con TTL, auto-bloqueo configurable, preferencias de tema/movimiento, accesibilidad nativa, tests de UI, keychain del SO, inserción directa en Windows/macOS/Linux X11 y sync zero-knowledge mediante **relay local privado** o **Cloudflare Tunnel**.
 
 ---
 
-## Instalación (release `0.1.0`)
+## Instalación (release `0.1.1`)
 
-- **Windows (instalador por usuario, sin admin)**: `AgentVault-Setup-0.1.0.exe`. Instala `agentvault.exe`, `agentvault-mcp.exe` y `av.exe` en `%LOCALAPPDATA%\Programs\AgentVault`, con accesos directos y desinstalador. Generado con NSIS.
-- **Windows portable**: `AgentVault-0.1.0-windows-x64.zip` para ejecutar los `.exe` directamente sin instalar.
-- **Linux x64**: `AgentVault-0.1.0-linux-x64.tar.gz` con `agentvault`, `agentvault-mcp` y `av` (compilado en Debian bookworm, glibc). Para la GUI instala las dependencias nativas de GPUI (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); también puedes compilar desde código con `cargo xtask release`.
+- **Windows (instalador por usuario, sin admin)**: `AgentVault-Setup-0.1.1.exe`. Instala `agentvault.exe`, `agentvault-mcp.exe`, `agentvault-relay.exe` y `av.exe` en `%LOCALAPPDATA%\Programs\AgentVault`, con accesos directos y desinstalador. Generado con NSIS.
+- **Windows portable**: `AgentVault-0.1.1-windows-x64.zip` para ejecutar los `.exe` directamente sin instalar.
+- **Linux x64**: `AgentVault-0.1.1-linux-x64.tar.gz` con `agentvault`, `agentvault-mcp` y `av` (compilado en Debian bookworm, glibc). Para la GUI instala las dependencias nativas de GPUI (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); también puedes compilar desde código con `cargo xtask release`.
 - **Integridad**: todos los artefactos publicados van acompañados de `SHA256SUMS.txt`.
 - El proyecto no usa firmas de código ni auditorías externas: SmartScreen puede mostrar un aviso al abrir el `.exe`; el código es abierto y verificable.
 
@@ -123,9 +125,21 @@ av change-password --vault PATH
 
 La contraseña maestra nunca se acepta por argumento: se pide en consola sin eco o se lee de stdin con `--password-stdin`.
 
-### MCP local
+### MCP local y remoto
 
-El binario `agentvault-mcp` habla MCP por stdio y se conecta a AgentVault Desktop por el endpoint local del usuario (named pipe en Windows, Unix socket en macOS/Linux). **No hay puertos TCP/HTTP.**
+El binario `agentvault-mcp` habla MCP por stdio y se conecta a AgentVault Desktop por el endpoint local del usuario (named pipe en Windows, Unix socket en macOS/Linux). En modo **Local** no hay puertos TCP/HTTP. Para agentes remotos (Muse, Rockbot, etc.) activa **Ajustes → MCP y agentes remotos → Remoto**: la app levanta Streamable HTTP en `127.0.0.1:8788/mcp` con token Bearer, puede crear el enlace Tailscale automáticamente (`tailscale serve --https=8443`) y genera un prompt completo en el idioma activo para el agente (configuración, seguridad y sync). También puedes publicar el puerto con `cloudflared tunnel --url http://127.0.0.1:8788` o lanzar `agentvault-mcp --http` con `AGENTVAULT_MCP_TOKEN` (ver [`docs/MCP.md`](docs/MCP.md)).
+
+```json
+{
+  "mcpServers": {
+    "agentvault": {
+      "type": "http",
+      "url": "https://tu-equipo.tailnet.ts.net:8443/mcp",
+      "headers": { "Authorization": "Bearer <TOKEN>" }
+    }
+  }
+}
+```
 
 ```json
 {
@@ -146,7 +160,7 @@ Garantías del puente:
 
 - `search_items` / `list_items` / `get_item` / `vault_health` solo devuelven metadatos y agregados; **los campos secretos de `get_item` siempre valen `null`**.
 - `use_secret` pide a la app **insertar directamente** un campo (por defecto `action: "type"`) en la última ventana externa enfocada, sin pasar por el portapapeles. La app muestra un modal con agente, elemento, campo, motivo y ventana destino; si apruebas, enfoca la ventana, escribe el valor con eventos Unicode y responde al agente solo con `{ id, field, action, clipboard_clear_seconds }`.
-- `action: "clipboard"` sigue disponible como alternativa explícita: copia el valor y lo borra a los 20 s. La inserción directa está implementada en Windows (`SendInput`); en otros sistemas devuelve un error claro y el usuario puede aprobar explícitamente el portapapeles.
+- `action: "clipboard"` sigue disponible como alternativa explícita: copia el valor y lo borra a los 20 s. La inserción directa está implementada en Windows (`SendInput`), macOS (`osascript` + Accesibilidad + `enigo`) y Linux X11 (`_NET_ACTIVE_WINDOW` + `enigo`); en Wayland sin XWayland devuelve un error claro y el usuario puede aprobar explícitamente el portapapeles.
 - `totp` se usa pidiendo `use_secret` con `field: "totp"`; el código actual se inserta/copia sin viajar al agente.
 - Los grants temporales duran 60 s y están acotados a **agente + elemento + campo + acción + ventana destino**. Se revocan al bloquear la bóveda o desde **Actividad de agentes**. En el modal, `Enter` permite una sola vez y `Ctrl+Enter` concede el permiso de 1 min; también hay botones para ambas opciones.
 - Todo queda registrado en `vault.audit.jsonl` (timestamp, cliente, tool, item id, resultado; nunca valores secretos).
@@ -183,7 +197,9 @@ AgentVault/
 │   ├── av-ipc/                # contrato y transporte IPC local
 │   ├── av-mcp/                # servidor MCP stdio (agentvault-mcp)
 │   ├── av-app/                # aplicación GPUI (agentvault)
-│   └── av-cli/                # CLI local (av)
+│   ├── av-cli/                # CLI local (av)
+│   ├── av-sync/               # protocolo y cliente de sync cifrado
+│   └── av-relay/              # relay local privado (agentvault-relay)
 ├── xtask/                     # automatización local: dev, release, ci, hooks
 ├── assets/
 │   ├── branding/              # logo SVG/PNG/ICO, wordmark, banner, fondo aurora
@@ -191,7 +207,8 @@ AgentVault/
 │   └── icons/                 # iconografía SVG tintable
 ├── docs/
 │   ├── SECURITY.md
-│   └── MCP.md
+│   ├── MCP.md
+│   └── SYNC.md
 ├── packaging/                  # instalador NSIS por usuario y manifiestos winget
 ├── scripts/                   # entrypoints locales (sh + PowerShell)
 ├── .githooks/                 # pre-commit y pre-push locales (opt-in)
@@ -202,8 +219,9 @@ AgentVault/
 
 ## Documentación
 
-- [`docs/SECURITY.md`](docs/SECURITY.md) — modelo de amenazas y especificación criptográfica.
+- [`docs/SECURITY.md`](docs/SECURITY.md) — modelo de amenazas y especificación criptográfica (incluye sync zero-knowledge).
 - [`docs/MCP.md`](docs/MCP.md) — integración de agentes, herramientas y permisos.
+- [`docs/SYNC.md`](docs/SYNC.md) — relay local privado, Cloudflare Tunnel, API, conflictos y límites.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — flujo de ramas, CI local y guía de contribución.
 - [`README.en.md`](README.en.md) / [`README.zh-CN.md`](README.zh-CN.md) — ediciones del README en inglés y chino simplificado.
 - [`CHANGELOG.md`](CHANGELOG.md) — historial de cambios.
@@ -218,6 +236,18 @@ Consulta [`docs/SECURITY.md`](docs/SECURITY.md). Resumen: cifrado autenticado, K
 
 **Licencia MIT** (`LICENSE`). Proyecto gratuito y open source: las contribuciones, issues y mejoras son bienvenidas. No hay firmas de código ni auditorías externas planificadas; la seguridad se documenta y se valida en local con tests y revisión comunitaria.
 
-### Sync (diseño previsto)
+### Sync zero-knowledge
 
-El sync será opcional y zero-knowledge: AgentVault sincronizará únicamente el archivo `.avault` cifrado (y blobs de adjuntos cifrados) contra un **relay local privado** o un **Cloudflare Tunnel** que apunte a ese relay. El relay nunca recibe la contraseña maestra ni claves; solo almacena ciphertext y metadatos mínimos de versión/etag para resolver conflictos.
+El sync es opcional: AgentVault sincroniza únicamente el archivo `.avault` cifrado contra un **relay local privado** o un **Cloudflare Tunnel** que apunte a ese relay. El relay nunca recibe la contraseña maestra ni claves; solo almacena ciphertext y metadatos de versión/etag. Los cambios offline se fusionan en el cliente por elemento (timestamp más reciente gana, con papelera y tombstones) y se suben con `If-Match` optimista.
+
+```bash
+# Terminal 1: relay local privado con token
+AGENTVAULT_RELAY_TOKEN="$(openssl rand -hex 32)" target/debug/agentvault-relay --bind 127.0.0.1:8787
+
+# Terminal 2: configurar cliente y sincronizar
+av sync-config --relay http://127.0.0.1:8787 --auto-sync
+printf '%s' "$AGENTVAULT_RELAY_TOKEN" | av sync-config --token-stdin
+av sync
+```
+
+Para exponerlo fuera de loopback con Cloudflare Tunnel, activa siempre token bearer y preferiblemente Cloudflare Access. Guía completa: [`docs/SYNC.md`](docs/SYNC.md). En la app: **Ajustes → Sincronización** permite activar, programar cada minuto y sincronizar a mano.

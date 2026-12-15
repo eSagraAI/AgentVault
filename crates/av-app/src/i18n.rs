@@ -41,13 +41,34 @@ fn from_tag(tag: &str) -> Option<Locale> {
 }
 
 pub(crate) fn init() {
-    let detected = std::env::var("AGENTVAULT_LANG")
+    set_locale(resolve_language(av_core::LanguagePreference::Auto));
+}
+
+/// Resolves the effective UI locale: explicit env override, then the user's
+/// preference, then the operating system locale, falling back to English.
+pub(crate) fn resolve_language(preference: av_core::LanguagePreference) -> Locale {
+    if let Some(locale) = std::env::var("AGENTVAULT_LANG")
         .ok()
         .as_deref()
         .and_then(from_tag)
-        .or_else(|| sys_locale::get_locale().as_deref().and_then(from_tag))
-        .unwrap_or(Locale::En);
-    set_locale(detected);
+    {
+        return locale;
+    }
+    match preference {
+        av_core::LanguagePreference::Es => Locale::Es,
+        av_core::LanguagePreference::En => Locale::En,
+        av_core::LanguagePreference::Auto => sys_locale::get_locale()
+            .as_deref()
+            .and_then(from_tag)
+            .unwrap_or(Locale::En),
+    }
+}
+
+/// Applies a persisted language preference and returns the resolved locale.
+pub(crate) fn apply_language(preference: av_core::LanguagePreference) -> Locale {
+    let locale = resolve_language(preference);
+    set_locale(locale);
+    locale
 }
 
 pub(crate) fn locale() -> Locale {
@@ -84,4 +105,16 @@ macro_rules! t_fmt {
             $crate::i18n::Locale::En => format!($en $(, $arg)*),
         }
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tags_map_to_supported_locales() {
+        assert_eq!(from_tag("es-ES"), Some(Locale::Es));
+        assert_eq!(from_tag("en_US"), Some(Locale::En));
+        assert_eq!(from_tag("zh-CN"), None);
+    }
 }

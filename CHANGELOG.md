@@ -2,6 +2,33 @@
 
 Todos los cambios notables de AgentVault se documentan aquí. Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado semántico. Proyecto open source bajo licencia MIT.
 
+## [0.1.1] - 2026-12-15
+
+### Added
+
+- **Ajustes de escritorio**: nueva pantalla de preferencias con tema (oscuro/claro/sistema), reducir movimiento, idioma (automático/es/en), auto-bloqueo configurable (1/5/15/30 min o nunca), retención de papelera (7/30/90/365 días), llavero del sistema, segundo plano al cerrar y actualizaciones.
+- **Tema claro completo**: tokens de color dinámicos (`theme::*()`), paleta Aurora Calm clara, fondo degradado claro y chrome de ventana sincronizado con la preferencia o el sistema.
+- **Reducir movimiento**: respeta la preferencia en todas las animaciones de entrada y pulsos decorativos.
+- **Llavero del SO opcional**: guarda/lee la contraseña maestra con el llavero nativo (Windows Credential Manager, macOS Keychain, Linux Secret Service) cuando se activa; botón de desbloqueo en la pantalla de bloqueo.
+- **Actualizaciones desde GitHub Releases**: comprobación al iniciar (configurable), aviso en la barra superior, botón de instalación con verificación SHA-256 en Windows, opción de instalación automática y Salir explícito.
+- **Segundo plano al cerrar**: preferencia para minimizar AgentVault al cerrar la ventana manteniendo activo el puente MCP; `Salir de AgentVault` termina el proceso.
+- **Papelera cifrada con TTL**: borrar mueve el elemento a la papelera dentro del payload cifrado; vista Papelera con restaurar, eliminar definitivamente, vaciar y purga automática al desbloquear/cada segundo según los días configurados (7/30/90/365). Confirmación para borrados permanentes y entrada en command palette.
+- **Import 1PUX y asistente CSV**: parser de `.1pux` (ZIP + `export.data`) para logins, tarjetas, notas, identidades, SSH y API keys; asistente de importación en UI con vista previa, mapeo de columnas editable para CSV, soporte Bitwarden/1Password/AgentVault y exportación JSON/CSV desde Ajustes.
+- **CLI 1PUX**: `av import 1pux archivo.1pux` añadido al comando de importación.
+- **Sync zero-knowledge**: crates `av-sync` y `av-relay` (+ binario `agentvault-relay`) con relay HTTP local privado o tras Cloudflare Tunnel; subida/descarga del `.avault` cifrado, token bearer opcional, `If-Match`/ETag optimista, historial de revisiones, merge en cliente por timestamp más reciente con papelera y tombstones, reintentos ante conflicto y configuración `sync.json` con permisos `0600`.
+- **Sync en app y CLI**: sección **Ajustes → Sincronización** con activar/desactivar, sync automático cada minuto, botón **Sincronizar ahora** y estado; `av sync` y `av sync-config --relay/--enable/--auto-sync/--token-stdin/--clear-token`.
+- **Inserción directa macOS/Linux**: `SendInput` en Windows, `osascript` + Accesibilidad + `enigo` en macOS y `_NET_ACTIVE_WINDOW` + `enigo` en Linux X11, con verificación de foco y sin portapapeles.
+- **Accesibilidad nativa**: roles y etiquetas ARIA en botones, campos de contraseña/búsqueda, navegación, switches, acciones de importación/papelera y controles de ventana.
+- **Tests de UI GPUI**: prueba de humo real del flujo desbloqueo → ajustes → overlays → papelera/purga y persistencia de preferencias/sync, con `gpui test-support`.
+- **MCP remoto (Streamable HTTP)**: segundo transporte en `av-mcp` (`/mcp`) para agentes remotos como Muse o Rockbot, con token Bearer de 256 bits obligatorio y comparación en tiempo constante, rechazo de `Origin` de navegador, `GET /health`, identidad `clientInfo` en aprobaciones/auditoría (`Muse v1.0 (MCP HTTP remoto)`) y CLI `agentvault-mcp --http [--bind] [--allowed-host]`.
+- **Control de MCP en Ajustes**: sección **MCP y agentes remotos** con modo **Local/Remoto**, arranque/parada del listener en `127.0.0.1:8788/mcp` desde la app, token generado y guardado en `mcp.json` (`0600`), toggle global de operaciones de agentes, Tailscale Serve automático (`tailscale serve --bg --yes --https=8443 …`, con creación/borrado del enlace), comando de Cloudflare Tunnel, y botones para copiar URL, token, comando de túnel y un **prompt completo localizado (ES/EN)** con configuración MCP local/remota, seguridad, herramientas y sync zero-knowledge.
+- **Gestión de agentes remotos**: el `clientInfo` del handshake MCP se propaga al puente IPC; el listener de la app se apaga cooperativamente al cambiar a Local o cerrar, y si la bóveda se bloquea las operaciones remotas fallan cerradas.
+
+### Fixed
+
+- **Windows GUI subsystem**: `agentvault.exe` ahora se compila como aplicación GUI (`windows_subsystem = "windows"`) en lugar de consola; ya no se abre una ventana CMD detrás de la app ni cerrar esa consola termina con el proceso.
+- **Preferencias persistentes**: se guardan de forma atómica en `preferences.json` junto a la bóveda y se validan al cargar.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added
@@ -38,4 +65,6 @@ Todos los cambios notables de AgentVault se documentan aquí. Formato basado en 
 
 ### Roadmap
 
-- Import 1PUX, asistente de mapeo CSV en UI, papelera con TTL, auto-bloqueo configurable, preferencias de tema/movimiento, accesibilidad nativa, tests de UI, keychain del SO, inserción directa en macOS/Linux y sync opcional zero-knowledge con relay local privado o Cloudflare Tunnel.
+- Adjuntos cifrados en sync, resolución de conflictos por campo (CRDT), empaquetado macOS `.app`, AppImage Linux y fuzzing continuo local de `av-core`/IPC.
+- Extensión de navegador y autofill; compartir secretos entre usuarios con diseño criptográfico específico.
+- Limpieza periódica de tombstones antiguos y almacenamiento del token de sync en el llavero del SO.

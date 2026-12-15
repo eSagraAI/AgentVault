@@ -6,7 +6,9 @@ Unicode true
 !include "LogicLib.nsh"
 
 !define APP_NAME "AgentVault"
-!define APP_VERSION "0.1.0"
+!ifndef APP_VERSION
+  !define APP_VERSION "0.1.0"
+!endif
 !define APP_PUBLISHER "AgentVault contributors"
 !define APP_EXE "agentvault.exe"
 
@@ -66,6 +68,7 @@ Section "AgentVault" SecMain
 
   File "${SOURCE_DIR}\agentvault.exe"
   File "${SOURCE_DIR}\agentvault-mcp.exe"
+  File "${SOURCE_DIR}\agentvault-relay.exe"
   File "${SOURCE_DIR}\av.exe"
   File "${SOURCE_DIR}\LICENSE"
   File "${SOURCE_DIR}\THIRD_PARTY_NOTICES.md"
@@ -77,6 +80,7 @@ Section "AgentVault" SecMain
   SetOutPath "$INSTDIR\docs"
   File "${SOURCE_DIR}\docs\SECURITY.md"
   File "${SOURCE_DIR}\docs\MCP.md"
+  File "${SOURCE_DIR}\docs\SYNC.md"
 
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -102,6 +106,7 @@ Section "Uninstall"
   SetShellVarContext current
   Delete "$INSTDIR\agentvault.exe"
   Delete "$INSTDIR\agentvault-mcp.exe"
+  Delete "$INSTDIR\agentvault-relay.exe"
   Delete "$INSTDIR\av.exe"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
@@ -111,6 +116,7 @@ Section "Uninstall"
   Delete "$INSTDIR\CHANGELOG.md"
   Delete "$INSTDIR\docs\SECURITY.md"
   Delete "$INSTDIR\docs\MCP.md"
+  Delete "$INSTDIR\docs\SYNC.md"
   RMDir "$INSTDIR\docs"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

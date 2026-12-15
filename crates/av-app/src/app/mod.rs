@@ -1,30 +1,38 @@
+use crate::theme::MotionExt as _;
 mod agents;
 mod auth;
 mod components;
 mod generator;
+mod import;
+mod mcp_settings;
 mod modal;
 mod overview;
 mod palette;
 mod settings;
 mod shell;
+mod trash;
 
 use std::{path::PathBuf, time::Duration};
 
-use av_core::{ItemData, ItemDraft, ItemKind, LoginData, SecretString, VaultError, VaultSession};
+use av_core::{
+    AppPreferences, ItemData, ItemDraft, ItemKind, LanguagePreference, LoginData, SecretString,
+    ThemePreference, VaultError, VaultSession, load_preferences, resolve_preferences_path,
+    save_preferences,
+};
 use gpui::{
-    Animation, AnimationExt as _, ClipboardItem, Context, FocusHandle, KeyDownEvent, ObjectFit,
-    Render, Window, div, img, prelude::*, px, rgb,
+    Animation, ClipboardItem, Context, FocusHandle, KeyDownEvent, ObjectFit, Render, Window,
+    WindowAppearance, div, img, prelude::*, px, rgb,
 };
 use zeroize::Zeroize;
 
 use crate::{
-    i18n::{Locale, locale, set_locale, t},
+    i18n::{Locale, apply_language, locale, set_locale, t},
     t_fmt, theme,
 };
 
 const STRENGTH_MIN_SCORE: u8 = 2;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Screen {
     Onboarding,
     Locked,
@@ -36,8 +44,15 @@ pub(crate) enum Filter {
     Overview,
     All,
     Favorites,
+    Trash,
     Kind(ItemKind),
     Agents,
+}
+
+#[derive(Clone)]
+pub(crate) enum TrashConfirm {
+    Item(uuid::Uuid, String),
+    Empty(usize),
 }
 
 impl Filter {
@@ -46,6 +61,7 @@ impl Filter {
             Self::Overview => t("Resumen", "Overview"),
             Self::All => t("Todos los elementos", "All items"),
             Self::Favorites => t("Favoritos", "Favorites"),
+            Self::Trash => t("Papelera", "Trash"),
             Self::Kind(kind) => theme::kind_label(kind),
             Self::Agents => t("Actividad de agentes", "Agent activity"),
         }
@@ -560,10 +576,12 @@ pub(crate) struct Toast {
 #[derive(Clone)]
 pub(crate) enum PaletteAction {
     NewLogin,
+    OpenSettings,
     Lock,
     ShowOverview,
     ShowAll,
     ShowFavorites,
+    ShowTrash,
     ShowKind(ItemKind),
     ShowAgents,
     OpenGenerator,
@@ -597,7 +615,7 @@ pub(crate) fn password_strength(password: &str) -> Strength {
         return Strength {
             score: 0,
             label: t("Sin contraseña", "No password"),
-            color: theme::FAINT,
+            color: theme::faint(),
         };
     }
     let length = password.chars().count();
@@ -629,10 +647,10 @@ pub(crate) fn password_strength(password: &str) -> Strength {
     }
     let score = score.min(4);
     let (label, color) = match score {
-        0 | 1 => (t("Débil", "Weak"), theme::DANGER),
-        2 => (t("Aceptable", "Fair"), theme::AMBER),
-        3 => (t("Buena", "Good"), theme::SKY),
-        _ => (t("Excelente", "Excellent"), theme::MINT),
+        0 | 1 => (t("Débil", "Weak"), theme::danger()),
+        2 => (t("Aceptable", "Fair"), theme::amber()),
+        3 => (t("Buena", "Good"), theme::sky()),
+        _ => (t("Excelente", "Excellent"), theme::mint()),
     };
     Strength {
         score,
@@ -668,6 +686,34 @@ pub(crate) fn friendly_error(error: &VaultError) -> String {
     }
 }
 
+fn store_keychain_credential(
+    app: &mut AppView,
+    vault_path: &std::path::Path,
+    password: Option<&str>,
+    cx: &mut Context<AppView>,
+) {
+    if !app.preferences.keychain_unlock {
+        return;
+    }
+    let Some(password) = password else {
+        return;
+    };
+    match av_core::store_vault_password(vault_path, password) {
+        Ok(()) => app.keychain_available = true,
+        Err(err) => {
+            app.keychain_available = false;
+            app.show_toast(
+                t_fmt!(
+                    "No se pudo guardar la contraseña en el llavero del sistema: {}",
+                    "Could not save the password in the system keychain: {}",
+                    err
+                ),
+                cx,
+            );
+        }
+    }
+}
+
 pub struct AppView {
     pub(crate) focus_handle: FocusHandle,
     pub(crate) vault_path: PathBuf,
@@ -684,6 +730,8 @@ pub struct AppView {
     pub(crate) reveal_current: bool,
     pub(crate) modal: Option<ItemModal>,
     pub(crate) confirm_delete: Option<(uuid::Uuid, String)>,
+    pub(crate) trash_confirm: Option<TrashConfirm>,
+    pub(crate) import_wizard: Option<import::ImportWizardState>,
     pub(crate) generator: Option<generator::GeneratorState>,
     pub(crate) change_password: Option<settings::ChangePasswordState>,
     pub(crate) command_palette: Option<CommandPalette>,
@@ -701,21 +749,81 @@ pub struct AppView {
     pub(crate) last_target: Option<(crate::typing::WindowTarget, std::time::Instant)>,
     _ipc_server: Option<av_ipc::transport::IpcServer>,
     next_ticket: u64,
+    pub(crate) preferences: AppPreferences,
+    pub(crate) preferences_path: PathBuf,
+    pub(crate) sync_config: av_core::SyncConfig,
+    pub(crate) sync_config_path: PathBuf,
+    pub(crate) sync_busy: bool,
+    pub(crate) sync_status: Option<String>,
+    pub(crate) mcp_config: crate::mcp_remote::McpRemoteConfig,
+    pub(crate) mcp_config_path: PathBuf,
+    pub(crate) mcp_server: Option<av_mcp::http::HttpServerHandle>,
+    pub(crate) mcp_status: Option<String>,
+    pub(crate) mcp_remote_url: Option<String>,
+    pub(crate) mcp_tailscale_url: Option<String>,
+    pub(crate) mcp_tailscale_busy: bool,
+    pub(crate) mcp_tailscale_active: bool,
+    pub(crate) mcp_show_token: bool,
+    pub(crate) settings_open: bool,
+    pub(crate) keychain_available: bool,
+    pub(crate) quitting: bool,
+    pub(crate) update_available: Option<crate::update::AvailableUpdate>,
+    pub(crate) update_checking: bool,
+    pub(crate) update_installing: bool,
+    pub(crate) update_message: Option<String>,
 }
 
 impl AppView {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let vault_path = av_core::resolve_vault_path();
+        Self::new_internal(
+            cx,
+            av_core::resolve_vault_path(),
+            resolve_preferences_path(),
+            true,
+            true,
+        )
+    }
+
+    pub(crate) fn new_internal(
+        cx: &mut Context<Self>,
+        vault_path: PathBuf,
+        preferences_path: PathBuf,
+        start_ipc: bool,
+        start_updates: bool,
+    ) -> Self {
+        let mut preferences = load_preferences(&preferences_path).unwrap_or_default();
+        preferences.validate();
+        apply_language(preferences.language);
+        theme::set_reduce_motion(preferences.reduce_motion);
         let screen = if vault_path.exists() {
             Screen::Locked
         } else {
             Screen::Onboarding
         };
+        let keychain_available = preferences.keychain_unlock
+            && av_core::load_vault_password(&vault_path)
+                .ok()
+                .flatten()
+                .is_some();
         let empty = String::new();
         let audit_log = agents::load_audit_log(&vault_path);
+        let sync_config_path = av_core::sync_config_path(&vault_path);
+        let sync_config = av_core::load_sync_config(&sync_config_path)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let mcp_config_path = crate::mcp_remote::mcp_config_path(&vault_path);
+        let mcp_config = crate::mcp_remote::load_mcp_config(&mcp_config_path)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         let (ipc_tx, ipc_rx) = std::sync::mpsc::channel::<av_ipc::transport::IncomingRequest>();
-        let ipc_server = av_ipc::transport::IpcServer::spawn(av_ipc::endpoint_name(), ipc_tx).ok();
-        let view = Self {
+        let ipc_server = if start_ipc {
+            av_ipc::transport::IpcServer::spawn(av_ipc::endpoint_name(), ipc_tx).ok()
+        } else {
+            None
+        };
+        let mut view = Self {
             focus_handle: cx.focus_handle(),
             vault_path,
             screen,
@@ -731,6 +839,8 @@ impl AppView {
             reveal_current: false,
             modal: None,
             confirm_delete: None,
+            trash_confirm: None,
+            import_wizard: None,
             generator: None,
             change_password: None,
             command_palette: None,
@@ -748,6 +858,28 @@ impl AppView {
             last_target: None,
             _ipc_server: ipc_server,
             next_ticket: 0,
+            preferences,
+            preferences_path,
+            sync_config,
+            sync_config_path,
+            sync_busy: false,
+            sync_status: None,
+            mcp_config,
+            mcp_config_path,
+            mcp_server: None,
+            mcp_status: None,
+            mcp_remote_url: None,
+            mcp_tailscale_url: None,
+            mcp_tailscale_busy: false,
+            mcp_tailscale_active: false,
+            mcp_show_token: false,
+            settings_open: false,
+            keychain_available,
+            quitting: false,
+            update_available: None,
+            update_checking: false,
+            update_installing: false,
+            update_message: None,
         };
 
         cx.spawn(async move |this, cx| {
@@ -788,10 +920,41 @@ impl AppView {
         })
         .detach();
 
+        if view.screen == Screen::Locked
+            && view.preferences.keychain_unlock
+            && view.keychain_available
+        {
+            view.unlock_with_keychain(cx);
+        }
+        if start_updates && view.preferences.check_updates {
+            view.check_for_updates(cx);
+        }
+        if start_ipc && view.mcp_config.mode == crate::mcp_remote::McpMode::Remote {
+            view.start_remote_mcp(cx);
+        }
         view
     }
 
     pub(crate) fn observe_bounds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            let Some(view) = view.upgrade() else {
+                return true;
+            };
+            let (quitting, background) = {
+                let app = view.read(cx);
+                (
+                    app.quitting,
+                    app.preferences.background_on_close && app.screen == Screen::Unlocked,
+                )
+            };
+            if background && !quitting {
+                window.minimize_window();
+                false
+            } else {
+                true
+            }
+        });
         self._bounds_subscription = Some(cx.observe_window_bounds(window, |view, window, cx| {
             let width = window.viewport_size().width / px(1.0);
             let height = window.viewport_size().height / px(1.0);
@@ -838,7 +1001,7 @@ impl AppView {
     pub(crate) fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.selected_filter = filter;
         self.active_field = None;
-        if matches!(filter, Filter::Overview | Filter::Agents) {
+        if matches!(filter, Filter::Overview | Filter::Agents | Filter::Trash) {
             self.selected_item = None;
             self.reveal_current = false;
             cx.notify();
@@ -852,7 +1015,7 @@ impl AppView {
                     Filter::All => true,
                     Filter::Favorites => item.favorite,
                     Filter::Kind(kind) => item.kind() == kind,
-                    Filter::Overview | Filter::Agents => false,
+                    Filter::Overview | Filter::Agents | Filter::Trash => false,
                 })
         });
         if !still_visible {
@@ -929,6 +1092,75 @@ impl AppView {
         cx.notify();
     }
 
+    pub(crate) fn restore_trash_item(&mut self, id: uuid::Uuid, cx: &mut Context<Self>) {
+        let result = match self.session.as_mut() {
+            Some(session) => session.restore_item(id).and_then(|_| session.save()),
+            None => Err(VaultError::InvalidInput(
+                t("la bóveda está bloqueada", "the vault is locked").to_string(),
+            )),
+        };
+        match result {
+            Ok(_) => {
+                self.selected_filter = Filter::All;
+                self.selected_item = Some(id);
+                self.reveal_current = false;
+                self.show_toast(t("Elemento restaurado.", "Item restored."), cx);
+            }
+            Err(err) => self.show_toast(friendly_error(&err), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn request_purge_item(
+        &mut self,
+        id: uuid::Uuid,
+        title: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.trash_confirm = Some(TrashConfirm::Item(id, title));
+        self.active_field = None;
+        cx.notify();
+    }
+
+    pub(crate) fn request_empty_trash(&mut self, count: usize, cx: &mut Context<Self>) {
+        if count == 0 {
+            return;
+        }
+        self.trash_confirm = Some(TrashConfirm::Empty(count));
+        self.active_field = None;
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_trash_confirm(&mut self, cx: &mut Context<Self>) {
+        self.trash_confirm = None;
+        cx.notify();
+    }
+
+    pub(crate) fn confirm_trash_action(&mut self, cx: &mut Context<Self>) {
+        let Some(action) = self.trash_confirm.take() else {
+            return;
+        };
+        let result = match (self.session.as_mut(), action) {
+            (Some(session), TrashConfirm::Item(id, _)) => {
+                session.purge_item(id).and_then(|_| session.save())
+            }
+            (Some(session), TrashConfirm::Empty(_)) => {
+                let purged = session.empty_trash();
+                if purged > 0 { session.save() } else { Ok(()) }
+            }
+            (None, _) => Err(VaultError::InvalidInput(
+                t("la bóveda está bloqueada", "the vault is locked").to_string(),
+            )),
+        };
+        match result {
+            Ok(()) => {
+                self.show_toast(t("Eliminado definitivamente.", "Permanently deleted."), cx);
+            }
+            Err(err) => self.show_toast(friendly_error(&err), cx),
+        }
+        cx.notify();
+    }
+
     pub(crate) fn confirm_delete(&mut self, cx: &mut Context<Self>) {
         let Some((id, _)) = self.confirm_delete.take() else {
             return;
@@ -945,7 +1177,10 @@ impl AppView {
                     self.selected_item = None;
                 }
                 self.reveal_current = false;
-                self.show_toast(t("Elemento eliminado.", "Item deleted."), cx);
+                self.show_toast(
+                    t("Elemento movido a la papelera.", "Item moved to trash."),
+                    cx,
+                );
             }
             Err(err) => self.show_toast(friendly_error(&err), cx),
         }
@@ -1012,7 +1247,12 @@ impl AppView {
                     return;
                 }
                 let path = self.vault_path.clone();
+                let path_for_keychain = path.clone();
                 let master = zeroize::Zeroizing::new(self.password.clone());
+                let keychain_secret = self
+                    .preferences
+                    .keychain_unlock
+                    .then(|| zeroize::Zeroizing::new(self.password.clone()));
                 self.busy = true;
                 self.error = None;
                 cx.notify();
@@ -1027,7 +1267,15 @@ impl AppView {
                     this.update(cx, |app, cx| {
                         app.busy = false;
                         match result {
-                            Ok(session) => app.on_unlocked(session),
+                            Ok(session) => {
+                                store_keychain_credential(
+                                    app,
+                                    &path_for_keychain,
+                                    keychain_secret.as_ref().map(|secret| secret.as_str()),
+                                    cx,
+                                );
+                                app.on_unlocked(session);
+                            }
                             Err(err) => app.error = Some(friendly_error(&err)),
                         }
                         cx.notify();
@@ -1049,7 +1297,12 @@ impl AppView {
                     return;
                 }
                 let path = self.vault_path.clone();
+                let path_for_keychain = path.clone();
                 let master = zeroize::Zeroizing::new(self.password.clone());
+                let keychain_secret = self
+                    .preferences
+                    .keychain_unlock
+                    .then(|| zeroize::Zeroizing::new(self.password.clone()));
                 self.busy = true;
                 self.error = None;
                 cx.notify();
@@ -1062,7 +1315,15 @@ impl AppView {
                     this.update(cx, |app, cx| {
                         app.busy = false;
                         match result {
-                            Ok(session) => app.on_unlocked(session),
+                            Ok(session) => {
+                                store_keychain_credential(
+                                    app,
+                                    &path_for_keychain,
+                                    keychain_secret.as_ref().map(|secret| secret.as_str()),
+                                    cx,
+                                );
+                                app.on_unlocked(session);
+                            }
                             Err(err) => app.error = Some(friendly_error(&err)),
                         }
                         cx.notify();
@@ -1075,7 +1336,59 @@ impl AppView {
         }
     }
 
-    fn on_unlocked(&mut self, session: VaultSession) {
+    pub(crate) fn unlock_with_keychain(&mut self, cx: &mut Context<Self>) {
+        if self.busy || self.screen != Screen::Locked {
+            return;
+        }
+        match av_core::load_vault_password(&self.vault_path) {
+            Ok(Some(secret)) => {
+                self.password.clear();
+                self.password.push_str(secret.expose());
+                self.submit_auth(cx);
+            }
+            Ok(None) => {
+                self.keychain_available = false;
+                self.error = Some(
+                    t(
+                        "No hay ninguna contraseña guardada en el llavero del sistema.",
+                        "No password is stored in the system keychain.",
+                    )
+                    .to_string(),
+                );
+                cx.notify();
+            }
+            Err(err) => {
+                self.keychain_available = false;
+                self.error = Some(t_fmt!(
+                    "No se pudo leer el llavero del sistema: {}",
+                    "Could not read the system keychain: {}",
+                    err
+                ));
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn persist_preferences(&mut self, cx: &mut Context<Self>) {
+        self.preferences.validate();
+        if let Err(err) = save_preferences(&self.preferences_path, &self.preferences) {
+            self.show_toast(
+                t_fmt!(
+                    "No se pudieron guardar las preferencias: {}",
+                    "Could not save preferences: {}",
+                    err
+                ),
+                cx,
+            );
+        }
+    }
+
+    fn on_unlocked(&mut self, mut session: VaultSession) {
+        let purged =
+            session.purge_expired_trash(self.preferences.trash_retention_days, chrono::Utc::now());
+        if purged > 0 {
+            let _ = session.save();
+        }
         self.password.zeroize();
         self.password.clear();
         self.confirm_password.zeroize();
@@ -1090,6 +1403,7 @@ impl AppView {
         self.command_palette = None;
         self.selected_item = None;
         self.confirm_delete = None;
+        self.trash_confirm = None;
         self.generator = None;
         self.change_password = None;
         self.last_target = None;
@@ -1105,6 +1419,11 @@ impl AppView {
             Locale::En => Locale::Es,
         };
         set_locale(next);
+        self.preferences.language = match next {
+            Locale::Es => LanguagePreference::Es,
+            Locale::En => LanguagePreference::En,
+        };
+        self.persist_preferences(cx);
         cx.notify();
     }
 
@@ -1120,6 +1439,8 @@ impl AppView {
         self.search_query.clear();
         self.modal = None;
         self.confirm_delete = None;
+        self.trash_confirm = None;
+        self.import_wizard = None;
         self.generator = None;
         self.change_password = None;
         self.command_palette = None;
@@ -1202,6 +1523,9 @@ impl AppView {
         if self.confirm_delete.is_some() {
             return t("Eliminar elemento", "Delete item").to_string();
         }
+        if self.trash_confirm.is_some() {
+            return t("Papelera", "Trash").to_string();
+        }
         if !self.pending_approvals.is_empty() {
             return t("Solicitud de agente", "Agent request").to_string();
         }
@@ -1234,9 +1558,9 @@ impl AppView {
             .flex_none()
             .flex()
             .items_center()
-            .bg(theme::alpha(0x070C16, 0.74))
+            .bg(theme::inset(0.74))
             .border_b_1()
-            .border_color(theme::alpha(0xFFFFFF, 0.05))
+            .border_color(theme::tint(0.05))
             .child(
                 div()
                     .id("titlebar-drag")
@@ -1253,14 +1577,14 @@ impl AppView {
                         div()
                             .text_size(px(12.0))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                            .text_color(rgb(theme::TEXT_SOFT))
+                            .text_color(rgb(theme::text_soft()))
                             .child("AgentVault"),
                     )
-                    .child(div().size(px(3.0)).rounded_full().bg(rgb(theme::FAINT)))
+                    .child(div().size(px(3.0)).rounded_full().bg(rgb(theme::faint())))
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::muted()))
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .child(self.titlebar_context()),
@@ -1352,12 +1676,12 @@ impl AppView {
             }
         }
 
-        let commands: [(&str, &str, &'static str, u32, PaletteAction); 9] = [
+        let commands: [(&str, &str, &'static str, u32, PaletteAction); 11] = [
             (
                 t("Nuevo acceso", "New login"),
                 t("Crear un acceso nuevo", "Create a new login"),
                 "icons/plus.svg",
-                theme::MINT,
+                theme::mint(),
                 PaletteAction::NewLogin,
             ),
             (
@@ -1367,22 +1691,32 @@ impl AppView {
                     "General overview and agent access",
                 ),
                 "icons/shield.svg",
-                theme::MINT,
+                theme::mint(),
                 PaletteAction::ShowOverview,
             ),
             (
                 t("Ver todos los elementos", "View all items"),
                 t("Mostrar la lista completa", "Show the full list"),
                 "icons/grid.svg",
-                theme::SKY,
+                theme::sky(),
                 PaletteAction::ShowAll,
             ),
             (
                 t("Ver favoritos", "View favorites"),
                 t("Elementos marcados con estrella", "Starred items"),
                 "icons/star.svg",
-                theme::AMBER,
+                theme::amber(),
                 PaletteAction::ShowFavorites,
+            ),
+            (
+                t("Abrir papelera", "Open trash"),
+                t(
+                    "Elementos borrados antes de eliminarse definitivamente",
+                    "Deleted items awaiting permanent removal",
+                ),
+                "icons/trash.svg",
+                theme::amber(),
+                PaletteAction::ShowTrash,
             ),
             (
                 t("Actividad de agentes", "Agent activity"),
@@ -1391,14 +1725,14 @@ impl AppView {
                     "Temporary permissions and history",
                 ),
                 "icons/spark.svg",
-                theme::VIOLET,
+                theme::violet(),
                 PaletteAction::ShowAgents,
             ),
             (
                 t("Abrir generador", "Open generator"),
                 t("Contraseñas y frases de paso", "Passwords and passphrases"),
                 "icons/key.svg",
-                theme::MINT,
+                theme::mint(),
                 PaletteAction::OpenGenerator,
             ),
             (
@@ -1408,33 +1742,40 @@ impl AppView {
                     "Re-wrap the vault key",
                 ),
                 "icons/shield.svg",
-                theme::MINT,
+                theme::mint(),
                 PaletteAction::ChangePassword,
             ),
             (
-                t("Copiar configuración MCP", "Copy MCP configuration"),
+                t("Copiar prompt MCP", "Copy MCP prompt"),
                 t(
-                    "JSON para tu cliente de agentes",
-                    "JSON for your agent client",
+                    "Configuración de MCP local/remoto, seguridad y sync, en el idioma de la app",
+                    "Local/remote MCP setup, security and sync, in the app language",
                 ),
                 "icons/spark.svg",
-                theme::VIOLET,
+                theme::violet(),
                 PaletteAction::CopyMcpConfig,
+            ),
+            (
+                t("Abrir ajustes", "Open settings"),
+                t(
+                    "Tema, idioma, seguridad y actualizaciones",
+                    "Theme, language, security and updates",
+                ),
+                "icons/settings.svg",
+                theme::sky(),
+                PaletteAction::OpenSettings,
             ),
             (
                 t("Bloquear bóveda", "Lock vault"),
                 t("Cerrar la sesión", "Close the session"),
                 "icons/log-out.svg",
-                theme::DANGER,
+                theme::danger(),
                 PaletteAction::Lock,
             ),
         ];
 
         for (title, subtitle, icon_path, accent, action) in commands {
-            if entries.len() >= 10 {
-                break;
-            }
-            if matches(title, subtitle) {
+            if matches(title, subtitle) && entries.len() < 10 {
                 entries.push(PaletteEntry {
                     title: title.to_string(),
                     subtitle: subtitle.to_string(),
@@ -1476,10 +1817,12 @@ impl AppView {
         self.command_palette = None;
         match action {
             PaletteAction::NewLogin => self.open_add_modal(window, cx),
+            PaletteAction::OpenSettings => self.open_settings(window, cx),
             PaletteAction::Lock => self.lock_vault(cx),
             PaletteAction::ShowOverview => self.set_filter(Filter::Overview, cx),
             PaletteAction::ShowAll => self.set_filter(Filter::All, cx),
             PaletteAction::ShowFavorites => self.set_filter(Filter::Favorites, cx),
+            PaletteAction::ShowTrash => self.set_filter(Filter::Trash, cx),
             PaletteAction::ShowKind(kind) => self.set_filter(Filter::Kind(kind), cx),
             PaletteAction::ShowAgents => self.set_filter(Filter::Agents, cx),
             PaletteAction::OpenGenerator => self.open_generator(window, cx),
@@ -1492,51 +1835,15 @@ impl AppView {
     }
 
     pub(crate) fn copy_mcp_config(&mut self, cx: &mut Context<Self>) {
-        let binary_name = if cfg!(target_os = "windows") {
-            "agentvault-mcp.exe"
-        } else {
-            "agentvault-mcp"
-        };
-        let mcp_bin = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.join(binary_name)))
-            .unwrap_or_else(|| PathBuf::from(binary_name));
-        let config = serde_json::json!({
-            "mcpServers": {
-                "agentvault": {
-                    "command": mcp_bin.to_string_lossy().to_string(),
-                    "args": ["--stdio"],
-                    "env": {
-                        "AGENTVAULT_PATH": self.vault_path.to_string_lossy().to_string()
-                    }
-                }
-            }
-        });
-        let text = serde_json::to_string_pretty(&config).unwrap_or_default();
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
-
-        self.next_ticket += 1;
-        let ticket = self.next_ticket;
-        self.toast = Some(Toast {
-            message: t("Configuración MCP copiada.", "MCP configuration copied.").to_string(),
-            ticket,
-        });
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(3)).await;
-            this.update(cx, |app, cx| {
-                if app
-                    .toast
-                    .as_ref()
-                    .is_some_and(|toast| toast.ticket == ticket)
-                {
-                    app.toast = None;
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
+        let text = self.mcp_setup_prompt();
+        self.copy_value(text, true, cx);
+        self.show_toast(
+            t(
+                "Prompt MCP copiado · se borrará en 20 s",
+                "MCP prompt copied · cleared in 20 s",
+            ),
+            cx,
+        );
     }
 
     pub(crate) fn show_toast(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
@@ -1633,6 +1940,20 @@ impl AppView {
             }
             return;
         }
+        if self.trash_confirm.is_some() {
+            match key {
+                "escape" => self.cancel_trash_confirm(cx),
+                "enter" => self.confirm_trash_action(cx),
+                _ => {}
+            }
+            return;
+        }
+        if self.import_wizard.is_some() {
+            if key == "escape" {
+                self.close_import_wizard(cx);
+            }
+            return;
+        }
         if self.change_password.is_some() {
             self.handle_change_password_key(
                 key,
@@ -1645,6 +1966,12 @@ impl AppView {
         if self.generator.is_some() {
             if key == "escape" {
                 self.close_generator(cx);
+            }
+            return;
+        }
+        if self.settings_open {
+            if key == "escape" {
+                self.close_settings(cx);
             }
             return;
         }
@@ -1889,6 +2216,22 @@ impl Render for AppView {
         self.viewport_width = window.viewport_size().width / px(1.0);
         self.viewport_height = window.viewport_size().height / px(1.0);
 
+        let is_light = match self.preferences.theme {
+            ThemePreference::Dark => false,
+            ThemePreference::Light => true,
+            ThemePreference::System => matches!(
+                window.appearance(),
+                WindowAppearance::Light | WindowAppearance::VibrantLight
+            ),
+        };
+        theme::set_light(is_light);
+        theme::set_reduce_motion(self.preferences.reduce_motion);
+        cx.set_window_appearance(Some(if is_light {
+            WindowAppearance::Light
+        } else {
+            WindowAppearance::Dark
+        }));
+
         let mut root = div()
             .id("agentvault-root")
             .track_focus(&self.focus_handle)
@@ -1896,15 +2239,34 @@ impl Render for AppView {
             .relative()
             .size_full()
             .overflow_hidden()
-            .bg(rgb(theme::INK))
+            .bg(rgb(theme::bg()))
             .font_family(theme::ui_font())
-            .text_color(rgb(theme::TEXT))
+            .text_color(rgb(theme::text()))
             .child(
-                div().absolute().top_0().left_0().size_full().child(
-                    img("branding/aurora-bg.png")
-                        .size_full()
-                        .object_fit(ObjectFit::Cover),
-                ),
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .when(is_light, |element| {
+                        element.bg(theme::light_background_gradient())
+                    })
+                    .when(!is_light, |element| {
+                        element
+                            .child(
+                                img("branding/aurora-bg.png")
+                                    .size_full()
+                                    .object_fit(ObjectFit::Cover),
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .size_full()
+                                    .bg(theme::shade(0.30)),
+                            )
+                    }),
             );
 
         let content = match self.screen {
@@ -1930,14 +2292,23 @@ impl Render for AppView {
         if self.confirm_delete.is_some() {
             body = body.child(self.render_delete_confirm(cx));
         }
+        if self.trash_confirm.is_some() {
+            body = body.child(self.render_trash_confirm(cx));
+        }
         if !self.pending_approvals.is_empty() {
             body = body.child(self.render_approval_modal(cx));
         }
         if self.generator.is_some() {
             body = body.child(self.render_generator(cx));
         }
+        if self.settings_open {
+            body = body.child(self.render_settings(cx));
+        }
         if self.change_password.is_some() {
             body = body.child(self.render_change_password(cx));
+        }
+        if self.import_wizard.is_some() {
+            body = body.child(self.render_import_wizard(cx));
         }
         if let Some(toast) = self.toast.as_ref() {
             body = body.child(self.render_toast(toast));
@@ -1955,8 +2326,15 @@ fn titlebar_button(
     area: gpui::WindowControlArea,
     danger: bool,
 ) -> impl IntoElement {
+    let label = match id {
+        "titlebar-min" => t("Minimizar", "Minimize"),
+        "titlebar-max" => t("Maximizar", "Maximize"),
+        _ => t("Cerrar", "Close"),
+    };
     div()
         .id(id)
+        .role(gpui::Role::Button)
+        .aria_label(label)
         .flex()
         .items_center()
         .justify_center()
@@ -1967,7 +2345,7 @@ fn titlebar_button(
             if danger {
                 style.bg(rgb(0xC43B45))
             } else {
-                style.bg(theme::alpha(0xFFFFFF, 0.07))
+                style.bg(theme::tint(0.07))
             }
         })
         .window_control_area(area)
@@ -1975,9 +2353,9 @@ fn titlebar_button(
             icon_path,
             icon_size,
             if danger {
-                rgb(theme::TEXT)
+                rgb(theme::text())
             } else {
-                rgb(theme::TEXT_SOFT)
+                rgb(theme::text_soft())
             },
         ))
 }
@@ -1994,21 +2372,245 @@ impl AppView {
             .px(px(16.0))
             .py(px(12.0))
             .rounded(px(14.0))
-            .bg(rgb(0x0F1B2D))
+            .bg(rgb(theme::input_bg()))
             .border_1()
-            .border_color(theme::alpha(theme::MINT, 0.28))
+            .border_color(theme::alpha(theme::mint(), 0.28))
             .shadow(theme::shadow_card())
-            .child(components::icon("icons/check.svg", 16.0, rgb(theme::MINT)))
+            .child(components::icon(
+                "icons/check.svg",
+                16.0,
+                rgb(theme::mint()),
+            ))
             .child(
                 div()
                     .text_size(px(13.0))
                     .font_weight(theme::WEIGHT_MEDIUM)
                     .child(toast.message.clone()),
             )
-            .with_animation(
+            .motion(
                 "toast-in",
                 Animation::new(Duration::from_millis(260)).with_easing(gpui::ease_out_quint()),
                 |element, delta| element.opacity(delta),
             )
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+    use crate::app::generator::GeneratorState;
+    use crate::app::import::ImportWizardState;
+    use crate::mcp_remote::McpMode;
+    use av_core::{SecretString, SecureNoteData};
+    use gpui::VisualTestContext;
+
+    fn wait_for_unlock(vcx: &mut VisualTestContext, app: &gpui::Entity<AppView>) {
+        for _ in 0..400 {
+            vcx.run_until_parked();
+            if app.read_with(vcx, |app, _| app.session.is_some()) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    const TEST_MASTER_PASSWORD: &str = "CorrectHorse!2026";
+
+    #[gpui::test]
+    async fn wizard_settings_trash_and_overlays_render(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let vault_path = dir.path().join("vault.avault");
+        let preferences_path = dir.path().join("preferences.json");
+
+        let preferences = AppPreferences {
+            theme: ThemePreference::Light,
+            language: LanguagePreference::En,
+            auto_lock_secs: 0,
+            check_updates: false,
+            keychain_unlock: false,
+            ..AppPreferences::default()
+        };
+        av_core::save_preferences(&preferences_path, &preferences).unwrap();
+
+        VaultSession::create(&vault_path, "Personal", TEST_MASTER_PASSWORD).unwrap();
+
+        let app_vault_path = vault_path.clone();
+        let app_preferences_path = preferences_path.clone();
+        let window = cx
+            .update(move |cx| {
+                cx.open_window(Default::default(), move |_, cx| {
+                    let vault_path = app_vault_path.clone();
+                    let preferences_path = app_preferences_path.clone();
+                    cx.new(move |cx| {
+                        AppView::new_internal(cx, vault_path, preferences_path, false, false)
+                    })
+                })
+            })
+            .await
+            .unwrap();
+        let mut vcx = VisualTestContext::from_window(window.into(), cx);
+        let app = window.root(&mut vcx).unwrap();
+
+        vcx.run_until_parked();
+        assert_eq!(
+            app.read_with(&vcx, |app, _| app.screen),
+            Screen::Locked,
+            "existing vault must open locked"
+        );
+
+        app.update(&mut vcx, |app, cx| {
+            app.password.push_str(TEST_MASTER_PASSWORD);
+            app.submit_auth(cx);
+        });
+        wait_for_unlock(&mut vcx, &app);
+        assert!(
+            app.read_with(&vcx, |app, _| app.session.is_some()),
+            "unlock must succeed with the master password"
+        );
+
+        app.update(&mut vcx, |app, cx| {
+            app.set_theme_pref(ThemePreference::Dark, cx);
+            app.set_auto_lock_pref(120, cx);
+            app.set_background_on_close_pref(true, cx);
+            app.settings_open = true;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        let saved = av_core::load_preferences(&preferences_path).unwrap();
+        assert_eq!(saved.theme, ThemePreference::Dark);
+        assert_eq!(saved.auto_lock_secs, 120);
+        assert!(saved.background_on_close);
+
+        app.update(&mut vcx, |app, cx| {
+            app.set_sync_auto_pref(true, cx);
+        });
+        let sync_path = av_core::sync_config_path(&vault_path);
+        let sync_config = av_core::load_sync_config(&sync_path)
+            .unwrap()
+            .expect("sync.json must be created");
+        assert!(sync_config.enabled);
+        assert!(sync_config.auto_sync);
+        app.update(&mut vcx, |app, cx| {
+            app.set_sync_enabled_pref(false, cx);
+        });
+        let sync_config = av_core::load_sync_config(&sync_path).unwrap().unwrap();
+        assert!(!sync_config.enabled);
+        assert!(!sync_config.auto_sync);
+
+        let mcp_port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        app.update(&mut vcx, |app, cx| {
+            app.mcp_config.port = mcp_port;
+            app.mcp_config.tailscale_serve = false;
+            app.set_mcp_mode(McpMode::Remote, cx);
+        });
+        vcx.run_until_parked();
+        let remote_url = app.read_with(&vcx, |app, _| app.mcp_remote_url.clone());
+        assert_eq!(remote_url, Some(format!("http://127.0.0.1:{mcp_port}/mcp")));
+        let health = ureq::get(&format!("http://127.0.0.1:{mcp_port}/health"))
+            .call()
+            .expect("remote MCP health endpoint must respond");
+        assert_eq!(health.status(), 200);
+        app.update(&mut vcx, |app, cx| {
+            app.settings_open = true;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let mcp_config = crate::mcp_remote::load_mcp_config(
+            &app.read_with(&vcx, |app, _| app.mcp_config_path.clone()),
+        )
+        .unwrap()
+        .expect("mcp.json must exist");
+        assert_eq!(mcp_config.mode, McpMode::Remote);
+        assert!(
+            mcp_config
+                .token
+                .as_ref()
+                .is_some_and(|token| token.len() == 64)
+        );
+        let prompt_en = app.read_with(&vcx, |app, _| app.mcp_setup_prompt());
+        assert!(prompt_en.contains("# AgentVault setup prompt"));
+        assert!(prompt_en.contains("Zero-knowledge sync"));
+        assert!(prompt_en.contains("Authorization"));
+        assert!(prompt_en.contains(&format!("127.0.0.1:{mcp_port}")));
+        app.update(&mut vcx, |app, cx| {
+            app.set_language_pref(LanguagePreference::Es, cx);
+        });
+        let prompt_es = app.read_with(&vcx, |app, _| app.mcp_setup_prompt());
+        assert!(prompt_es.contains("# Prompt de configuración de AgentVault"));
+        assert!(prompt_es.contains("Sync zero-knowledge"));
+        assert!(prompt_es.contains("Authorization"));
+        app.update(&mut vcx, |app, cx| {
+            app.set_language_pref(LanguagePreference::En, cx);
+        });
+        app.update(&mut vcx, |app, cx| {
+            app.set_mcp_mode(McpMode::Local, cx);
+            app.settings_open = false;
+        });
+        vcx.run_until_parked();
+        assert!(app.read_with(&vcx, |app, _| app.mcp_server.is_none()));
+        let mcp_config = crate::mcp_remote::load_mcp_config(
+            &app.read_with(&vcx, |app, _| app.mcp_config_path.clone()),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(mcp_config.mode, McpMode::Local);
+
+        app.update(&mut vcx, |app, cx| {
+            app.settings_open = false;
+            app.import_wizard = Some(ImportWizardState::default());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        app.update(&mut vcx, |app, cx| {
+            app.import_wizard = None;
+            app.generator = Some(GeneratorState::default());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        app.update(&mut vcx, |app, cx| {
+            app.generator = None;
+            cx.notify();
+        });
+
+        let id = app.update(&mut vcx, |app, cx| {
+            let session = app.session.as_mut().unwrap();
+            let id = session
+                .add_item(ItemDraft::new(
+                    "Demo note",
+                    ItemData::SecureNote(SecureNoteData {
+                        body: SecretString::from("hello"),
+                    }),
+                ))
+                .unwrap();
+            session.save().unwrap();
+            app.request_delete(id, "Demo note".to_string(), cx);
+            app.confirm_delete(cx);
+            assert!(app.session.as_ref().unwrap().item(id).is_none());
+            app.restore_trash_item(id, cx);
+            assert!(app.session.as_ref().unwrap().item(id).is_some());
+            app.request_delete(id, "Demo note".to_string(), cx);
+            app.confirm_delete(cx);
+            app.request_purge_item(id, "Demo note".to_string(), cx);
+            app.confirm_trash_action(cx);
+            cx.notify();
+            id
+        });
+        vcx.run_until_parked();
+        assert!(
+            app.read_with(&vcx, |app, _| app
+                .session
+                .as_ref()
+                .unwrap()
+                .item(id)
+                .is_none()),
+            "purged item must be gone"
+        );
     }
 }

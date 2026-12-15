@@ -1,9 +1,10 @@
+use crate::theme::MotionExt as _;
 use std::time::Duration;
 
 use av_core::{ItemKind, PasswordOptions, generate_password};
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Context, CursorStyle, MouseButton, SharedString, div,
-    ease_out_quint, prelude::*, px, rgb,
+    Animation, AnyElement, Context, CursorStyle, MouseButton, SharedString, div, ease_out_quint,
+    prelude::*, px, rgb,
 };
 
 use super::{AppView, Field, ModalPurpose, components};
@@ -54,16 +55,16 @@ impl AppView {
                     .bg(if active {
                         theme::alpha(accent, 0.14)
                     } else {
-                        theme::alpha(0xFFFFFF, 0.035)
+                        theme::tint(0.035)
                     })
                     .border_1()
                     .border_color(if active {
                         theme::alpha(accent, 0.34)
                     } else {
-                        theme::alpha(0xFFFFFF, 0.07)
+                        theme::tint(0.07)
                     })
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme::alpha(0xFFFFFF, 0.07)))
+                    .hover(|style| style.bg(theme::tint(0.07)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(modal) = this.modal.as_mut() {
                             modal.set_kind(kind);
@@ -77,7 +78,7 @@ impl AppView {
                         if active {
                             rgb(accent)
                         } else {
-                            rgb(theme::MUTED)
+                            rgb(theme::muted())
                         },
                     ))
                     .child(
@@ -89,9 +90,9 @@ impl AppView {
                                 theme::WEIGHT_MEDIUM
                             })
                             .text_color(if active {
-                                rgb(theme::TEXT)
+                                rgb(theme::text())
                             } else {
-                                rgb(theme::TEXT_SOFT)
+                                rgb(theme::text_soft())
                             })
                             .child(theme::category_label(kind)),
                     )
@@ -128,7 +129,7 @@ impl AppView {
                             "icons/eye.svg"
                         },
                         16.0,
-                        rgb(theme::MUTED),
+                        rgb(theme::muted()),
                         cx.listener(|this, _, _, cx| {
                             if let Some(modal) = this.modal.as_mut() {
                                 modal.show_secrets = !modal.show_secrets;
@@ -197,20 +198,20 @@ impl AppView {
                 .px(px(12.0))
                 .py(px(10.0))
                 .rounded(px(12.0))
-                .bg(theme::alpha(theme::DANGER, 0.10))
+                .bg(theme::alpha(theme::danger(), 0.10))
                 .border_1()
-                .border_color(theme::alpha(theme::DANGER, 0.26))
+                .border_color(theme::alpha(theme::danger(), 0.26))
                 .child(components::icon(
                     "icons/alert.svg",
                     15.0,
-                    rgb(theme::DANGER),
+                    rgb(theme::danger()),
                 ))
                 .child(
                     div()
                         .flex_1()
                         .text_size(px(12.5))
                         .line_height(px(18.0))
-                        .text_color(rgb(0xFFC2CC))
+                        .text_color(rgb(theme::danger_soft()))
                         .child(error.clone()),
                 )
         });
@@ -261,7 +262,7 @@ impl AppView {
             .rounded(px(24.0))
             .bg(theme::card_gradient())
             .border_1()
-            .border_color(theme::alpha(0xFFFFFF, 0.11))
+            .border_color(theme::tint(0.11))
             .shadow(theme::shadow_modal())
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
@@ -285,13 +286,13 @@ impl AppView {
                                         div()
                                             .text_size(px(21.0))
                                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                                            .text_color(rgb(theme::TEXT))
+                                            .text_color(rgb(theme::text()))
                                             .child(header_title),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(12.5))
-                                            .text_color(rgb(theme::MUTED))
+                                            .text_color(rgb(theme::muted()))
                                             .child(header_subtitle),
                                     ),
                             ),
@@ -300,7 +301,7 @@ impl AppView {
                         "modal-close",
                         "icons/close.svg",
                         16.0,
-                        rgb(theme::MUTED),
+                        rgb(theme::muted()),
                         cx.listener(|this, _, _, cx| this.close_modal(cx)),
                     )),
             )
@@ -318,7 +319,7 @@ impl AppView {
                             .flex_1()
                             .min_w(px(0.0))
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::FAINT))
+                            .text_color(rgb(theme::faint()))
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .child(t("Ctrl+Enter para guardar", "Ctrl+Enter to save")),
@@ -348,7 +349,7 @@ impl AppView {
                             ))),
                     ),
             )
-            .with_animation(
+            .motion(
                 "modal-card-enter",
                 Animation::new(Duration::from_millis(240)).with_easing(ease_out_quint()),
                 |element, delta| element.opacity(delta).mt(px(10.0 * (1.0 - delta))),
@@ -365,7 +366,7 @@ impl AppView {
             .justify_center()
             .px(px(16.0))
             .py(px(16.0))
-            .bg(theme::alpha(0x040811, 0.74))
+            .bg(theme::scrim(0.74))
             .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx)))
             .child(card)
             .into_any_element()
@@ -385,7 +386,7 @@ impl AppView {
             .rounded(px(22.0))
             .bg(theme::card_gradient())
             .border_1()
-            .border_color(theme::alpha(theme::DANGER, 0.24))
+            .border_color(theme::alpha(theme::danger(), 0.24))
             .shadow(theme::shadow_modal())
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
@@ -400,20 +401,20 @@ impl AppView {
                             .justify_center()
                             .size(px(42.0))
                             .rounded(px(13.0))
-                            .bg(theme::alpha(theme::DANGER, 0.12))
+                            .bg(theme::alpha(theme::danger(), 0.12))
                             .border_1()
-                            .border_color(theme::alpha(theme::DANGER, 0.24))
+                            .border_color(theme::alpha(theme::danger(), 0.24))
                             .child(components::icon(
                                 "icons/trash.svg",
                                 19.0,
-                                rgb(theme::DANGER),
+                                rgb(theme::danger()),
                             )),
                     )
                     .child(
                         div()
                             .text_size(px(19.0))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child(t("Eliminar elemento", "Delete item")),
                     ),
             )
@@ -421,7 +422,7 @@ impl AppView {
                 div()
                     .text_size(px(13.0))
                     .line_height(px(20.0))
-                    .text_color(rgb(theme::TEXT_SOFT))
+                    .text_color(rgb(theme::text_soft()))
                     .child(t_fmt!(
                         "Se eliminará «{}» de la bóveda de forma permanente. Esta acción no se puede deshacer.",
                         "“{}” will be permanently removed from the vault. This action cannot be undone.",
@@ -448,10 +449,10 @@ impl AppView {
                             .h(px(46.0))
                             .px(px(18.0))
                             .rounded(px(12.0))
-                            .bg(theme::alpha(theme::DANGER, 0.90))
+                            .bg(theme::alpha(theme::danger(), 0.90))
                             .text_size(px(14.0))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .cursor_pointer()
                             .hover(|style| style.opacity(0.92))
                             .active(|style| style.opacity(0.82))
@@ -459,7 +460,7 @@ impl AppView {
                             .child(t("Eliminar", "Delete")),
                     ),
             )
-            .with_animation(
+            .motion(
                 "delete-modal-enter",
                 Animation::new(Duration::from_millis(200)).with_easing(ease_out_quint()),
                 |element, delta| element.opacity(delta).mt(px(8.0 * (1.0 - delta))),
@@ -475,7 +476,7 @@ impl AppView {
             .items_center()
             .justify_center()
             .px(px(16.0))
-            .bg(theme::alpha(0x040811, 0.74))
+            .bg(theme::scrim(0.74))
             .on_click(cx.listener(|this, _, _, cx| this.cancel_delete(cx)))
             .child(card)
             .into_any_element()
@@ -491,11 +492,11 @@ fn generate_button(index: usize, cx: &mut Context<AppView>) -> AnyElement {
         .px(px(9.0))
         .py(px(5.0))
         .rounded(px(9.0))
-        .bg(theme::alpha(theme::MINT, 0.11))
+        .bg(theme::alpha(theme::mint(), 0.11))
         .border_1()
-        .border_color(theme::alpha(theme::MINT, 0.22))
+        .border_color(theme::alpha(theme::mint(), 0.22))
         .cursor_pointer()
-        .hover(|style| style.bg(theme::alpha(theme::MINT, 0.18)))
+        .hover(|style| style.bg(theme::alpha(theme::mint(), 0.18)))
         .active(|style| style.opacity(0.75))
         .on_click(cx.listener(move |this, _, _, cx| {
             match generate_password(&PasswordOptions::default()) {
@@ -520,12 +521,16 @@ fn generate_button(index: usize, cx: &mut Context<AppView>) -> AnyElement {
             }
             cx.notify();
         }))
-        .child(components::icon("icons/spark.svg", 13.0, rgb(theme::MINT)))
+        .child(components::icon(
+            "icons/spark.svg",
+            13.0,
+            rgb(theme::mint()),
+        ))
         .child(
             div()
                 .text_size(px(11.5))
                 .font_weight(theme::WEIGHT_SEMIBOLD)
-                .text_color(rgb(theme::MINT))
+                .text_color(rgb(theme::mint()))
                 .child(t("Generar", "Generate")),
         )
         .into_any_element()
@@ -557,7 +562,7 @@ fn modal_field(
     let display: AnyElement = match display_text {
         None => div()
             .text_size(px(14.0))
-            .text_color(rgb(theme::FAINT))
+            .text_color(rgb(theme::faint()))
             .whitespace_nowrap()
             .child(placeholder)
             .into_any_element(),
@@ -565,9 +570,9 @@ fn modal_field(
             .text_size(px(14.0))
             .line_height(px(20.0))
             .text_color(if enabled {
-                rgb(theme::TEXT)
+                rgb(theme::text())
             } else {
-                rgb(theme::FAINT)
+                rgb(theme::faint())
             })
             .when(multiline, |element| element.whitespace_normal())
             .when(!multiline, |element| element.whitespace_nowrap())
@@ -577,6 +582,9 @@ fn modal_field(
 
     let shell = components::input_shell(active, false)
         .id(gpui::ElementId::Name(id.into()))
+        .role(gpui::Role::TextInput)
+        .aria_label(label)
+        .aria_placeholder(placeholder)
         .cursor(CursorStyle::IBeam)
         .when(multiline, |element| {
             element.h(px(96.0)).items_start().py(px(10.0))
@@ -606,7 +614,7 @@ fn modal_field(
                                 .w(px(1.5))
                                 .h(px(18.0))
                                 .rounded_full()
-                                .bg(rgb(theme::MINT)),
+                                .bg(rgb(theme::mint())),
                         )
                     },
                 ),

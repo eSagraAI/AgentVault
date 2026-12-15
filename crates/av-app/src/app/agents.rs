@@ -28,8 +28,6 @@ use crate::{
 
 /// Default lifetime of an approved grant in seconds.
 pub(crate) const APPROVAL_TTL_SECS: u64 = 60;
-/// Auto-lock timeout for an unlocked vault with no activity.
-pub(crate) const AUTO_LOCK_SECS: u64 = 300;
 
 pub(crate) enum PendingAction {
     UseSecret { id: Uuid, field: String },
@@ -710,11 +708,47 @@ impl AppView {
         if self.grants.len() != before {
             changed = true;
         }
+        let auto_lock_secs = self.preferences.auto_lock_secs;
         if self.screen == super::Screen::Unlocked
-            && self.last_activity.elapsed() >= Duration::from_secs(AUTO_LOCK_SECS)
+            && auto_lock_secs > 0
+            && self.last_activity.elapsed() >= Duration::from_secs(auto_lock_secs)
         {
             self.lock_vault(cx);
             return;
+        }
+        let mut purged_trash = 0usize;
+        let mut purge_error = None;
+        if let Some(session) = self.session.as_mut() {
+            purged_trash = session
+                .purge_expired_trash(self.preferences.trash_retention_days, chrono::Utc::now());
+            if purged_trash > 0
+                && let Err(err) = session.save()
+            {
+                purge_error = Some(super::friendly_error(&err));
+            }
+        }
+        if purged_trash > 0 {
+            changed = true;
+            self.show_toast(
+                t_fmt!(
+                    "{} elementos eliminados definitivamente de la papelera.",
+                    "{} items permanently deleted from trash.",
+                    purged_trash
+                ),
+                cx,
+            );
+        }
+        if let Some(err) = purge_error {
+            self.show_toast(err, cx);
+        }
+        if self.screen == super::Screen::Unlocked
+            && self.sync_config.enabled
+            && self.sync_config.auto_sync
+            && !self.sync_busy
+            && self.session.is_some()
+            && self.clock_tick.is_multiple_of(60)
+        {
+            self.start_sync_now(cx);
         }
         let has_totp = self.selected_item.is_some_and(|id| {
             self.session
@@ -728,6 +762,7 @@ impl AppView {
             || has_totp
             || !self.pending_approvals.is_empty()
             || self.selected_filter == Filter::Agents
+            || self.selected_filter == Filter::Trash
         {
             cx.notify();
         }
@@ -774,7 +809,7 @@ impl AppView {
             .rounded(px(24.0))
             .bg(theme::card_gradient())
             .border_1()
-            .border_color(theme::alpha(theme::VIOLET, 0.28))
+            .border_color(theme::alpha(theme::violet(), 0.28))
             .shadow(theme::shadow_modal())
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
@@ -789,13 +824,13 @@ impl AppView {
                             .justify_center()
                             .size(px(46.0))
                             .rounded(px(14.0))
-                            .bg(theme::alpha(theme::VIOLET, 0.14))
+                            .bg(theme::alpha(theme::violet(), 0.14))
                             .border_1()
-                            .border_color(theme::alpha(theme::VIOLET, 0.24))
+                            .border_color(theme::alpha(theme::violet(), 0.24))
                             .child(components::icon(
                                 "icons/spark.svg",
                                 21.0,
-                                rgb(theme::VIOLET),
+                                rgb(theme::violet()),
                             )),
                     )
                     .child(
@@ -807,14 +842,14 @@ impl AppView {
                                 div()
                                     .text_size(px(10.5))
                                     .font_weight(theme::WEIGHT_SEMIBOLD)
-                                    .text_color(rgb(theme::VIOLET))
+                                    .text_color(rgb(theme::violet()))
                                     .child(t("SOLICITUD DE AGENTE", "AGENT REQUEST")),
                             )
                             .child(
                                 div()
                                     .text_size(px(21.0))
                                     .font_weight(theme::WEIGHT_SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .child(approval.tool_label),
                             ),
                     ),
@@ -826,9 +861,9 @@ impl AppView {
                     .gap(px(10.0))
                     .p(px(16.0))
                     .rounded(px(16.0))
-                    .bg(theme::alpha(0xFFFFFF, 0.035))
+                    .bg(theme::tint(0.035))
                     .border_1()
-                    .border_color(theme::alpha(0xFFFFFF, 0.07))
+                    .border_color(theme::tint(0.07))
                     .child(approval_detail_row(
                         t("Agente", "Agent"),
                         approval.client_name.clone(),
@@ -893,7 +928,7 @@ impl AppView {
                 div()
                     .text_size(px(12.0))
                     .line_height(px(18.0))
-                    .text_color(rgb(theme::MUTED))
+                    .text_color(rgb(theme::muted()))
                     .child(match approval.secret_action {
                         SecretAction::Type => t_fmt!(
                             "Si permites, AgentVault enfocará la ventana destino e insertará el valor directamente, sin pasar por el portapapeles. El agente solo recibe una confirmación: nunca ve el secreto. Caduca en {} s.",
@@ -915,7 +950,7 @@ impl AppView {
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::FAINT))
+                            .text_color(rgb(theme::faint()))
                             .child(t(
                                 "Esc deniega · Enter permite una vez · Ctrl+Enter permite 1 min solo para este agente, elemento, campo y ventana",
                                 "Esc denies · Enter allows once · Ctrl+Enter allows 1 min for this agent, item, field and window only",
@@ -965,7 +1000,7 @@ impl AppView {
             .items_center()
             .justify_center()
             .px(px(16.0))
-            .bg(theme::alpha(0x040811, 0.78))
+            .bg(theme::scrim(0.78))
             .child(card)
             .into_any_element()
     }
@@ -983,11 +1018,11 @@ impl AppView {
             .iter()
             .map(|entry| {
                 let outcome_color = match entry.outcome.as_str() {
-                    "allowed" => theme::MINT,
-                    "denied" => theme::DANGER,
-                    "pending" => theme::AMBER,
-                    "expired" => theme::IRIS,
-                    _ => theme::MUTED,
+                    "allowed" => theme::mint(),
+                    "denied" => theme::danger(),
+                    "pending" => theme::amber(),
+                    "expired" => theme::iris(),
+                    _ => theme::muted(),
                 };
                 let outcome_label = match entry.outcome.as_str() {
                     "allowed" => t("Permitido", "Allowed"),
@@ -1004,9 +1039,9 @@ impl AppView {
                     .px(px(14.0))
                     .py(px(11.0))
                     .rounded(px(12.0))
-                    .bg(theme::alpha(0xFFFFFF, 0.03))
+                    .bg(theme::tint(0.03))
                     .border_1()
-                    .border_color(theme::alpha(0xFFFFFF, 0.06))
+                    .border_color(theme::tint(0.06))
                     .child(div().size(px(7.0)).rounded_full().bg(rgb(outcome_color)))
                     .child(
                         div()
@@ -1019,13 +1054,13 @@ impl AppView {
                                 div()
                                     .text_size(px(12.5))
                                     .font_weight(theme::WEIGHT_SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .child(format!("{} · {}", entry.tool, entry.client)),
                             )
                             .child(
                                 div()
                                     .text_size(px(11.0))
-                                    .text_color(rgb(theme::MUTED))
+                                    .text_color(rgb(theme::muted()))
                                     .child(format!(
                                         "{} · {}",
                                         entry.timestamp.format("%d/%m %H:%M:%S"),
@@ -1071,13 +1106,13 @@ impl AppView {
                     .child(components::icon(
                         "icons/spark.svg",
                         28.0,
-                        rgb(theme::FAINT),
+                        rgb(theme::faint()),
                     ))
                     .child(
                         div()
                             .text_size(px(14.0))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
-                            .text_color(rgb(theme::TEXT_SOFT))
+                            .text_color(rgb(theme::text_soft()))
                             .child(t(
                                 "Todavía no hay actividad de agentes",
                                 "No agent activity yet",
@@ -1086,7 +1121,7 @@ impl AppView {
                     .child(
                         div()
                             .text_size(px(12.0))
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::muted()))
                             .child(
                                 t(
                                     "Cuando un agente conectado consulte o pida un secreto, aparecerá aquí.",
@@ -1118,16 +1153,16 @@ impl AppView {
                     .px(px(14.0))
                     .py(px(10.0))
                     .rounded(px(12.0))
-                    .bg(theme::alpha(theme::VIOLET, 0.06))
+                    .bg(theme::alpha(theme::violet(), 0.06))
                     .border_1()
-                    .border_color(theme::alpha(theme::VIOLET, 0.16))
-                    .child(div().size(px(6.0)).rounded_full().bg(rgb(theme::VIOLET)))
+                    .border_color(theme::alpha(theme::violet(), 0.16))
+                    .child(div().size(px(6.0)).rounded_full().bg(rgb(theme::violet())))
                     .child(
                         div()
                             .flex_1()
                             .min_w(px(0.0))
                             .text_size(px(12.0))
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child(format!(
                                 "{} · {} · {} ({})",
                                 grant.client,
@@ -1143,7 +1178,7 @@ impl AppView {
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::MINT))
+                            .text_color(rgb(theme::mint()))
                             .child(format!("{remaining} s")),
                     )
                     .into_any_element()
@@ -1175,20 +1210,20 @@ impl AppView {
                                 div()
                                     .text_size(px(10.5))
                                     .font_weight(theme::WEIGHT_SEMIBOLD)
-                                    .text_color(rgb(theme::VIOLET))
+                                    .text_color(rgb(theme::violet()))
                                     .child(t("AGENTES", "AGENTS")),
                             )
                             .child(
                                 div()
                                     .text_size(px(24.0))
                                     .font_weight(theme::WEIGHT_SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .child(t("Actividad de agentes", "Agent activity")),
                             )
                             .child(
                                 div()
                                     .text_size(px(12.5))
-                                    .text_color(rgb(theme::MUTED))
+                                    .text_color(rgb(theme::muted()))
                                     .child(
                                         t(
                                             "Consulta qué ha pedido cada agente y controla los permisos temporales.",
@@ -1229,13 +1264,13 @@ impl AppView {
                                 div()
                                     .text_size(px(14.0))
                                     .font_weight(theme::WEIGHT_SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .child(t("Acceso de agentes", "Agent access")),
                             )
                             .child(
                                 div()
                                     .text_size(px(12.0))
-                                    .text_color(rgb(theme::MUTED))
+                                    .text_color(rgb(theme::muted()))
                                     .child(if enabled {
                                         t(
                                             "Activo · metadatos por defecto; los secretos requieren aprobación.",
@@ -1259,22 +1294,22 @@ impl AppView {
                             .items_center()
                             .cursor_pointer()
                             .bg(if enabled {
-                                theme::alpha(theme::MINT, 0.14)
+                                theme::alpha(theme::mint(), 0.14)
                             } else {
-                                theme::alpha(theme::DANGER, 0.14)
+                                theme::alpha(theme::danger(), 0.14)
                             })
                             .border_1()
                             .border_color(if enabled {
-                                theme::alpha(theme::MINT, 0.28)
+                                theme::alpha(theme::mint(), 0.28)
                             } else {
-                                theme::alpha(theme::DANGER, 0.28)
+                                theme::alpha(theme::danger(), 0.28)
                             })
                             .text_size(px(12.0))
                             .font_weight(theme::WEIGHT_SEMIBOLD)
                             .text_color(if enabled {
-                                rgb(theme::MINT)
+                                rgb(theme::mint())
                             } else {
-                                rgb(theme::DANGER)
+                                rgb(theme::danger())
                             })
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_agent_access(cx)))
                             .child(if enabled {
@@ -1310,7 +1345,7 @@ impl AppView {
                     .child(
                         div()
                             .text_size(px(11.0))
-                            .text_color(rgb(theme::FAINT))
+                            .text_color(rgb(theme::faint()))
                             .child(t_fmt!(
                                 "{} registros",
                                 "{} records",
@@ -1340,7 +1375,7 @@ fn approval_detail_row(label: &'static str, value: String) -> AnyElement {
                 .flex_none()
                 .text_size(px(10.5))
                 .font_weight(theme::WEIGHT_SEMIBOLD)
-                .text_color(rgb(theme::FAINT))
+                .text_color(rgb(theme::faint()))
                 .child(label),
         )
         .child(
@@ -1348,7 +1383,7 @@ fn approval_detail_row(label: &'static str, value: String) -> AnyElement {
                 .flex_1()
                 .min_w(px(0.0))
                 .text_size(px(12.5))
-                .text_color(rgb(theme::TEXT))
+                .text_color(rgb(theme::text()))
                 .child(value),
         )
         .into_any_element()

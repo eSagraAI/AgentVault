@@ -2,9 +2,13 @@
 # available via $env:MAKENSIS or .tools\NSIS) generates the per-user installer.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1
 $ErrorActionPreference = "Stop"
-$version = "0.1.0"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $root
+$cargoToml = Get-Content (Join-Path $root "Cargo.toml") -Raw
+if ($cargoToml -notmatch '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') {
+    throw "Could not read workspace version from Cargo.toml"
+}
+$version = $Matches[1]
 
 $cargo = Join-Path $env:USERPROFILE ".cargo\bin\cargo.exe"
 if (-not (Test-Path $cargo)) { $cargo = "cargo" }
@@ -16,13 +20,13 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $stage "docs") -Force | Out-Null
 
-foreach ($bin in @("agentvault.exe", "agentvault-mcp.exe", "av.exe")) {
+foreach ($bin in @("agentvault.exe", "agentvault-mcp.exe", "av.exe", "agentvault-relay.exe")) {
     Copy-Item (Join-Path $root "target\release\$bin") (Join-Path $stage $bin)
 }
 foreach ($doc in @("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "README.en.md", "README.zh-CN.md", "CHANGELOG.md")) {
     Copy-Item (Join-Path $root $doc) (Join-Path $stage $doc)
 }
-foreach ($doc in @("SECURITY.md", "MCP.md")) {
+foreach ($doc in @("SECURITY.md", "MCP.md", "SYNC.md")) {
     Copy-Item (Join-Path $root "docs\$doc") (Join-Path $stage "docs\$doc")
 }
 
@@ -37,7 +41,7 @@ if (-not $makensis) {
 }
 if ($makensis) {
     $installer = Join-Path $root "dist\AgentVault-Setup-$version.exe"
-    & $makensis "/DSOURCE_DIR=$stage" "/DOUT_FILE=$installer" "/DICON_FILE=$(Join-Path $root 'assets\branding\agentvault.ico')" (Join-Path $root "packaging\windows\installer.nsi")
+    & $makensis "/DAPP_VERSION=$version" "/DSOURCE_DIR=$stage" "/DOUT_FILE=$installer" "/DICON_FILE=$(Join-Path $root 'assets\branding\agentvault.ico')" (Join-Path $root "packaging\windows\installer.nsi")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } else {
     Write-Warning "makensis.exe not found (set MAKENSIS or extract NSIS into .tools). Skipping installer."
