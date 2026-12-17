@@ -6,8 +6,8 @@ use crate::theme::MotionExt as _;
 
 use av_core::{LanguagePreference, ThemePreference};
 use gpui::{
-    Animation, AnyElement, ClickEvent, Context, CursorStyle, MouseButton, Role, SharedString, div,
-    ease_out_quint, prelude::*, px, rgb,
+    Animation, AnyElement, ClickEvent, Context, CursorStyle, KeyDownEvent, MouseButton, Role,
+    SharedString, Window, div, ease_out_quint, prelude::*, px, rgb,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -45,6 +45,7 @@ impl AppView {
         self.change_password = Some(ChangePasswordState::default());
         self.generator = None;
         self.command_palette = None;
+        self.sync_edit_state(super::editing::EditTarget::ChangePassword(0));
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }
@@ -63,59 +64,43 @@ impl AppView {
 
     pub(crate) fn handle_change_password_key(
         &mut self,
-        key: &str,
-        key_char: Option<&str>,
-        shift: bool,
+        event: &KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(state) = self.change_password.as_mut() else {
+        let Some(state) = self.change_password.as_ref() else {
             return false;
         };
         if state.busy {
             return true;
         }
+        let active = state.active;
+        let key = event.keystroke.key.as_str();
         match key {
             "escape" => self.close_change_password(cx),
             "tab" => {
-                state.active = if shift {
-                    (state.active + 2) % 3
-                } else {
-                    (state.active + 1) % 3
-                };
+                if let Some(state) = self.change_password.as_mut() {
+                    state.active = if event.keystroke.modifiers.shift {
+                        (state.active + 2) % 3
+                    } else {
+                        (state.active + 1) % 3
+                    };
+                }
+                self.sync_edit_state(super::editing::EditTarget::ChangePassword(
+                    self.change_password
+                        .as_ref()
+                        .map(|state| state.active)
+                        .unwrap_or(0),
+                ));
                 cx.notify();
             }
             "enter" => self.submit_change_password(cx),
-            "backspace" => {
-                let value = match state.active {
-                    0 => &mut state.current,
-                    1 => &mut state.new,
-                    _ => &mut state.confirm,
-                };
-                value.pop();
-                state.error = None;
-                cx.notify();
-            }
-            "space" | " " => {
-                let value = match state.active {
-                    0 => &mut state.current,
-                    1 => &mut state.new,
-                    _ => &mut state.confirm,
-                };
-                value.push(' ');
-                state.error = None;
-                cx.notify();
-            }
             _ => {
-                if let Some(ch) = key_char {
-                    let value = match state.active {
-                        0 => &mut state.current,
-                        1 => &mut state.new,
-                        _ => &mut state.confirm,
-                    };
-                    value.push_str(ch);
-                    state.error = None;
-                    cx.notify();
-                }
+                let _ = self.handle_text_edit_key(
+                    super::editing::EditTarget::ChangePassword(active),
+                    event,
+                    false,
+                    cx,
+                );
             }
         }
         true
@@ -242,7 +227,11 @@ impl AppView {
         .detach();
     }
 
-    pub(crate) fn render_change_password(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_change_password(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(state) = self.change_password.as_ref() else {
             return div().into_any_element();
         };
@@ -376,59 +365,39 @@ impl AppView {
             )
             .children(fields.iter().enumerate().map(|(index, (label, id, value, placeholder))| {
                 let active = state.active == index;
-                let display = if value.is_empty() {
-                    div()
-                        .text_size(px(14.0))
-                        .text_color(rgb(theme::faint()))
-                        .child(*placeholder)
-                        .into_any_element()
-                } else if state.show {
-                    div()
-                        .text_size(px(14.5))
-                        .text_color(rgb(theme::text()))
-                        .whitespace_nowrap()
-                        .child(value.to_string())
-                        .into_any_element()
-                } else {
-                    div()
-                        .text_size(px(15.0))
-                        .text_color(rgb(theme::text()))
-                        .whitespace_nowrap()
-                        .child("•".repeat(value.chars().count()))
-                        .into_any_element()
-                };
+                let target = super::editing::EditTarget::ChangePassword(index);
+                let display = components::editable_text(
+                    window,
+                    components::EditableText {
+                        text: value,
+                        placeholder,
+                        secret: true,
+                        show_secret: state.show,
+                        active,
+                        enabled: true,
+                        cursor: self.edit_cursor_for(target, value),
+                        selection: self.edit_selection_for(target, value),
+                        max_width: 410.0,
+                        font_size: 15.0,
+                        multiline: false,
+                    },
+                );
                 let mut shell = components::input_shell(active, state.error.is_some())
                     .id(SharedString::from(*id))
                     .cursor(CursorStyle::IBeam)
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
+                        cx.listener(move |this, _, window, cx| {
                             if let Some(state) = this.change_password.as_mut() {
                                 state.active = index;
                                 state.error = None;
                             }
+                            this.sync_edit_state(super::editing::EditTarget::ChangePassword(index));
+                            this.focus_root(window, cx);
                             cx.notify();
                         }),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(2.0))
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .overflow_hidden()
-                            .child(display)
-                            .when(active && !value.is_empty(), |element| {
-                                element.child(
-                                    div()
-                                        .w(px(1.5))
-                                        .h(px(18.0))
-                                        .rounded_full()
-                                        .bg(rgb(theme::mint())),
-                                )
-                            }),
-                    );
+                    .child(display);
                 if index == 0 {
                     shell = shell.child(components::icon_button(
                         "change-toggle-show",

@@ -1,5 +1,5 @@
 PackageIdentifier: eSagraAI.AgentVault
-PackageVersion: 0.2.1
+PackageVersion: 0.2.2
 InstallerType: nullsoft
 Scope: user
 InstallModes:
@@ -9,11 +9,11 @@ InstallModes:
 UpgradeBehavior: install
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/eSagraAI/AgentVault/releases/download/v0.2.1/AgentVault-Setup-0.2.1.exe
+    InstallerUrl: https://github.com/eSagraAI/AgentVault/releases/download/v0.2.2/AgentVault-Setup-0.2.2.exe
     InstallerSha256: edfb6a258f189026ba9b1388289d2e421b01c98dfdd98fa15ef017a2dca7a10b
     AppsAndFeaturesEntries:
       - DisplayName: AgentVault
         Publisher: AgentVault contributors
-        DisplayVersion: 0.2.1
+        DisplayVersion: 0.2.2
 ManifestType: installer
 ManifestVersion: 1.4.0

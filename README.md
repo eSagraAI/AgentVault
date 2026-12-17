@@ -17,7 +17,7 @@
 **Bóveda de contraseñas y secretos local-first, zero-knowledge y Agent-First.**
 Aplicación de escritorio nativa en **Rust + GPUI**, con un **servidor MCP local** para que tus agentes consulten la bóveda y pidan usar secretos **sin verlos nunca**.
 
-> **Estado: `0.2.1` · alpha abierta.** Proyecto open source bajo licencia MIT. Está en desarrollo activo: no lo uses todavía como única copia de credenciales críticas.
+> **Estado: `0.2.2` · alpha abierta.** Proyecto open source bajo licencia MIT. Está en desarrollo activo: no lo uses todavía como única copia de credenciales críticas.
 
 ---
 
@@ -41,7 +41,7 @@ Principios de diseño:
 
 ---
 
-## Estado actual (`0.2.1`)
+## Estado actual (`0.2.2`)
 
 | Área | Incluido |
 | --- | --- |
@@ -56,15 +56,15 @@ Principios de diseño:
 | **Automatización local** (`xtask`) | `cargo xtask ci` (fmt + clippy + tests), perfiles `dev` y `release`, hooks opcionales. Sin GitHub Actions. |
 | **Documentación** | README, seguridad, MCP, contribución, changelog, licencia y plantillas de issue/PR. |
 
-Incluido en `0.2.1`: import 1PUX, asistente de mapeo CSV en UI, papelera con TTL, auto-bloqueo configurable, preferencias de tema/movimiento, accesibilidad nativa, tests de UI, keychain del SO, inserción directa en Windows/macOS/Linux X11, sync zero-knowledge mediante **relay local privado** o **Cloudflare Tunnel**, MCP remoto opcional con Tailscale/Cloudflare, iconos automáticos de sitios, redacción defensiva de salida, bandeja del sistema y **autocompletado inteligente** en navegador y apps.
+Incluido en `0.2.2`: import 1PUX, asistente de mapeo CSV en UI, papelera con TTL, auto-bloqueo configurable, preferencias de tema/movimiento, edición de texto completa con cursor, selección y copiar/pegar, accesibilidad nativa, tests de UI, keychain del SO, inserción directa en Windows/macOS/Linux X11, sync zero-knowledge mediante **relay local privado** o **Cloudflare Tunnel**, MCP remoto opcional con Tailscale/Cloudflare, iconos automáticos de sitios, redacción defensiva de salida, bandeja del sistema y **autocompletado inteligente** en navegador y apps.
 
 ---
 
-## Instalación (release `0.2.1`)
+## Instalación (release `0.2.2`)
 
-- **Windows (instalador por usuario, sin admin)**: `AgentVault-Setup-0.2.1.exe`. Instala `agentvault.exe`, `agentvault-mcp.exe`, `agentvault-relay.exe` y `av.exe` en `%LOCALAPPDATA%\Programs\AgentVault`, con accesos directos y desinstalador. Generado con NSIS.
-- **Windows portable**: `AgentVault-0.2.1-windows-x64.zip` para ejecutar los `.exe` directamente sin instalar.
-- **Linux x64**: `AgentVault-0.2.1-linux-x64.tar.gz` con `agentvault`, `agentvault-mcp`, `agentvault-relay` y `av` (compilado en Debian bookworm, glibc). Para la GUI instala las dependencias nativas de GPUI (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); también puedes compilar desde código con `cargo xtask release`.
+- **Windows (instalador por usuario, sin admin)**: `AgentVault-Setup-0.2.2.exe`. Instala `agentvault.exe`, `agentvault-mcp.exe`, `agentvault-relay.exe` y `av.exe` en `%LOCALAPPDATA%\Programs\AgentVault`, con accesos directos y desinstalador. Generado con NSIS.
+- **Windows portable**: `AgentVault-0.2.2-windows-x64.zip` para ejecutar los `.exe` directamente sin instalar.
+- **Linux x64**: `AgentVault-0.2.2-linux-x64.tar.gz` con `agentvault`, `agentvault-mcp`, `agentvault-relay` y `av` (compilado en Debian bookworm, glibc). Para la GUI instala las dependencias nativas de GPUI (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); también puedes compilar desde código con `cargo xtask release`.
 - **Integridad**: todos los artefactos publicados van acompañados de `SHA256SUMS.txt`.
 - El proyecto no usa firmas de código ni auditorías externas: SmartScreen puede mostrar un aviso al abrir el `.exe`; el código es abierto y verificable.
 

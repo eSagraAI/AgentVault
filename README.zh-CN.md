@@ -17,7 +17,7 @@
 **本地优先、零知识、Agent-First 的密码与密钥保险库。**
 基于 **Rust + GPUI** 的原生桌面应用，内置**本地 MCP 服务器**，让智能体可以查询保险库并请求使用密钥，但**永远看不到密钥内容**。
 
-> **状态：`0.2.1` · 公测 Alpha。** MIT 许可证开源项目，正在积极开发中：请勿将其作为关键凭据的唯一备份。
+> **状态：`0.2.2` · 公测 Alpha。** MIT 许可证开源项目，正在积极开发中：请勿将其作为关键凭据的唯一备份。
 
 ---
 
@@ -41,7 +41,7 @@
 
 ---
 
-## 当前状态（`0.2.1`）
+## 当前状态（`0.2.2`）
 
 | 模块 | 已包含 |
 | --- | --- |
@@ -56,15 +56,15 @@
 | **本地自动化**（`xtask`） | `cargo xtask ci`（fmt + clippy + tests）、`dev` 与 `release` 配置、可选 hooks。不使用 GitHub Actions。 |
 | **文档** | README（ES/EN/ZH）、安全、MCP、贡献指南、变更日志、许可证以及 issue/PR 模板。 |
 
-`0.2.1` 已包含：1PUX 导入、界面中的 CSV 映射向导、带 TTL 的回收站、可配置自动锁定、主题/动效偏好、原生无障碍支持、UI 测试、OS 钥匙串、Windows/macOS/Linux X11 直接输入、通过**私有本地 relay** 或 **Cloudflare Tunnel** 实现的零知识同步、可选的 Tailscale/Cloudflare 远程 MCP、自动站点图标、防御性输出脱敏、系统托盘，以及浏览器与应用中的**智能自动填充**。
+`0.2.2` 已包含：1PUX 导入、界面中的 CSV 映射向导、带 TTL 的回收站、可配置自动锁定、主题/动效偏好、完整文本编辑（光标、选择与复制粘贴）、原生无障碍支持、UI 测试、OS 钥匙串、Windows/macOS/Linux X11 直接输入、通过**私有本地 relay** 或 **Cloudflare Tunnel** 实现的零知识同步、可选的 Tailscale/Cloudflare 远程 MCP、自动站点图标、防御性输出脱敏、系统托盘，以及浏览器与应用中的**智能自动填充**。
 
 ---
 
-## 安装（`0.2.1` 发行版）
+## 安装（`0.2.2` 发行版）
 
-- **Windows（单用户安装程序，无需管理员）**：`AgentVault-Setup-0.2.1.exe`。将 `agentvault.exe`、`agentvault-mcp.exe`、`agentvault-relay.exe` 和 `av.exe` 安装到 `%LOCALAPPDATA%\Programs\AgentVault`，创建快捷方式和卸载程序。使用 NSIS 构建。
-- **Windows 便携版**：`AgentVault-0.2.1-windows-x64.zip`，直接运行 `.exe`，无需安装。
-- **Linux x64**：`AgentVault-0.2.1-linux-x64.tar.gz`，包含 `agentvault`、`agentvault-mcp`、`agentvault-relay` 和 `av`（基于 Debian bookworm、glibc 构建）。GUI 需安装 GPUI 原生依赖（Wayland/X11、`libxkbcommon`、`fontconfig`、`freetype`、`libvulkan1`）；也可使用 `cargo xtask release` 从源码构建。
+- **Windows（单用户安装程序，无需管理员）**：`AgentVault-Setup-0.2.2.exe`。将 `agentvault.exe`、`agentvault-mcp.exe`、`agentvault-relay.exe` 和 `av.exe` 安装到 `%LOCALAPPDATA%\Programs\AgentVault`，创建快捷方式和卸载程序。使用 NSIS 构建。
+- **Windows 便携版**：`AgentVault-0.2.2-windows-x64.zip`，直接运行 `.exe`，无需安装。
+- **Linux x64**：`AgentVault-0.2.2-linux-x64.tar.gz`，包含 `agentvault`、`agentvault-mcp`、`agentvault-relay` 和 `av`（基于 Debian bookworm、glibc 构建）。GUI 需安装 GPUI 原生依赖（Wayland/X11、`libxkbcommon`、`fontconfig`、`freetype`、`libvulkan1`）；也可使用 `cargo xtask release` 从源码构建。
 - **完整性**：所有发布的产物都附带 `SHA256SUMS.txt`。
 - 项目不做代码签名或外部审计：打开 `.exe` 时 SmartScreen 可能提示警告；代码开源可审查。
 

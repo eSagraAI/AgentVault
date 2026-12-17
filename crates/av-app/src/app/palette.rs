@@ -2,14 +2,18 @@ use crate::theme::MotionExt as _;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnyElement, Context, SharedString, div, ease_out_quint, prelude::*, px, rgb,
+    Animation, AnyElement, Context, SharedString, Window, div, ease_out_quint, prelude::*, px, rgb,
 };
 
 use super::{AppView, PaletteEntry, components};
 use crate::{i18n::t, t_fmt, theme};
 
 impl AppView {
-    pub(super) fn render_command_palette(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_command_palette(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let entries = self.palette_entries();
         let (query, selected) = self
             .command_palette
@@ -69,23 +73,26 @@ impl AppView {
                 .into_any_element()
         };
 
-        let query_display: AnyElement = if query.is_empty() {
-            div()
-                .text_size(px(14.5))
-                .text_color(rgb(theme::faint()))
-                .child(t(
+        let query_display = components::editable_text(
+            window,
+            components::EditableText {
+                text: &query,
+                placeholder: t(
                     "Buscar accesos o ejecutar un comando…",
                     "Search items or run a command…",
-                ))
-                .into_any_element()
-        } else {
-            div()
-                .text_size(px(14.5))
-                .text_color(rgb(theme::text()))
-                .whitespace_nowrap()
-                .child(query)
-                .into_any_element()
-        };
+                ),
+                secret: false,
+                show_secret: true,
+                active: true,
+                enabled: true,
+                cursor: self.edit_cursor_for(super::editing::EditTarget::PaletteQuery, &query),
+                selection: self
+                    .edit_selection_for(super::editing::EditTarget::PaletteQuery, &query),
+                max_width: 540.0,
+                font_size: 14.5,
+                multiline: false,
+            },
+        );
 
         let card = div()
             .id("command-palette-card")
@@ -122,14 +129,7 @@ impl AppView {
                             .flex_1()
                             .min_w(px(0.0))
                             .overflow_hidden()
-                            .child(query_display)
-                            .child(
-                                div()
-                                    .w(px(1.5))
-                                    .h(px(18.0))
-                                    .rounded_full()
-                                    .bg(rgb(theme::mint())),
-                            ),
+                            .child(query_display),
                     )
                     .child(
                         div()
