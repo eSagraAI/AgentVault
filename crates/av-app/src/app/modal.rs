@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use av_core::{ItemKind, PasswordOptions, generate_password};
 use gpui::{
-    Animation, AnyElement, Context, CursorStyle, MouseButton, SharedString, TextRun, Window, div,
-    ease_out_quint, font, prelude::*, px, rgb,
+    Animation, AnyElement, Context, CursorStyle, MouseButton, SharedString, Window, div,
+    ease_out_quint, prelude::*, px, rgb,
 };
 
 use super::{AppView, Field, ModalPurpose, components};
@@ -32,7 +32,8 @@ impl AppView {
             ),
             Field::ModalTitle,
             self.active_field == Some(Field::ModalTitle),
-            false,
+            self.edit_cursor_for(Field::ModalTitle.into(), &modal.title),
+            self.edit_selection_for(Field::ModalTitle.into(), &modal.title),
             true,
             false,
             false,
@@ -156,7 +157,8 @@ impl AppView {
                     field.placeholder,
                     Field::ModalInput(index),
                     active,
-                    field.value.is_empty(),
+                    self.edit_cursor_for(Field::ModalInput(index).into(), &field.value),
+                    self.edit_selection_for(Field::ModalInput(index).into(), &field.value),
                     true,
                     field.secret,
                     modal.show_secrets,
@@ -179,7 +181,8 @@ impl AppView {
             t("trabajo, personal", "work, personal"),
             Field::ModalTags,
             self.active_field == Some(Field::ModalTags),
-            false,
+            self.edit_cursor_for(Field::ModalTags.into(), &modal.tags),
+            self.edit_selection_for(Field::ModalTags.into(), &modal.tags),
             true,
             false,
             false,
@@ -196,7 +199,8 @@ impl AppView {
             t("Notas cifradas opcionales…", "Optional encrypted notes…"),
             Field::ModalNotes,
             self.active_field == Some(Field::ModalNotes),
-            false,
+            self.edit_cursor_for(Field::ModalNotes.into(), &modal.notes),
+            self.edit_selection_for(Field::ModalNotes.into(), &modal.notes),
             true,
             false,
             false,
@@ -569,7 +573,8 @@ fn modal_field(
     placeholder: &'static str,
     field: Field,
     active: bool,
-    placeholder_mode: bool,
+    cursor: usize,
+    selection: Option<(usize, usize)>,
     enabled: bool,
     secret: bool,
     show_secret: bool,
@@ -578,40 +583,22 @@ fn modal_field(
     text_width: f32,
     cx: &mut Context<AppView>,
 ) -> AnyElement {
-    let display_text = if placeholder_mode || value.is_empty() {
-        None
-    } else {
-        let text = if secret && !show_secret {
-            "•".repeat(value.chars().count())
-        } else {
-            value.to_string()
-        };
-        Some(if !multiline && active {
-            visible_tail(window, &text, text_width)
-        } else {
-            text
-        })
-    };
-    let display: AnyElement = match display_text {
-        None => div()
-            .text_size(px(14.0))
-            .text_color(rgb(theme::faint()))
-            .whitespace_nowrap()
-            .child(placeholder)
-            .into_any_element(),
-        Some(text) => div()
-            .text_size(px(14.0))
-            .line_height(px(20.0))
-            .text_color(if enabled {
-                rgb(theme::text())
-            } else {
-                rgb(theme::faint())
-            })
-            .when(multiline, |element| element.whitespace_normal())
-            .when(!multiline, |element| element.whitespace_nowrap())
-            .child(text)
-            .into_any_element(),
-    };
+    let display = components::editable_text(
+        window,
+        components::EditableText {
+            text: value,
+            placeholder,
+            secret,
+            show_secret,
+            active,
+            enabled,
+            cursor,
+            selection,
+            max_width: text_width,
+            font_size: 14.0,
+            multiline,
+        },
+    );
 
     let shell = components::input_shell(active, false)
         .id(gpui::ElementId::Name(id.into()))
@@ -630,28 +617,7 @@ fn modal_field(
                 }),
             )
         })
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(2.0))
-                .flex_1()
-                .min_w(px(0.0))
-                .overflow_hidden()
-                .child(display)
-                .when(
-                    active && !value.is_empty() && !placeholder_mode,
-                    |element| {
-                        element.child(
-                            div()
-                                .w(px(1.5))
-                                .h(px(18.0))
-                                .rounded_full()
-                                .bg(rgb(theme::mint())),
-                        )
-                    },
-                ),
-        )
+        .child(display)
         .when(suffix.is_some(), |element| element.children(suffix));
 
     div()
@@ -661,49 +627,4 @@ fn modal_field(
         .child(components::field_label(label))
         .child(shell)
         .into_any_element()
-}
-
-fn measure_line_width(window: &Window, text: &str) -> f32 {
-    if text.is_empty() {
-        return 0.0;
-    }
-    let normalized: String = text
-        .chars()
-        .map(|ch| if ch == '\n' || ch == '\r' { ' ' } else { ch })
-        .collect();
-    let run = TextRun {
-        len: normalized.len(),
-        font: font(theme::ui_font()),
-        color: theme::hsla(theme::text(), 1.0),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    window
-        .text_system()
-        .shape_line(SharedString::from(normalized), px(14.0), &[run], None)
-        .width()
-        .as_f32()
-}
-
-fn visible_tail(window: &Window, text: &str, max_width: f32) -> String {
-    if measure_line_width(window, text) <= max_width {
-        return text.to_string();
-    }
-    let ellipsis = "…";
-    let budget = (max_width - measure_line_width(window, ellipsis) - 4.0).max(0.0);
-    let chars: Vec<char> = text.chars().collect();
-    let (mut lo, mut hi) = (0usize, chars.len());
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        let candidate: String = chars[mid..].iter().collect();
-        if measure_line_width(window, &candidate) <= budget {
-            hi = mid;
-        } else {
-            lo = mid + 1;
-        }
-    }
-    let mut result = String::from(ellipsis);
-    result.extend(&chars[lo..]);
-    result
 }

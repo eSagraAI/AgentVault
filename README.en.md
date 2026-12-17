@@ -17,7 +17,7 @@
 **Local-first, zero-knowledge, Agent-First password and secrets vault.**
 Native desktop app in **Rust + GPUI**, with a **local MCP server** so your agents can query the vault and ask to use secrets **without ever seeing them**.
 
-> **Status: `0.2.1` · open alpha.** Open-source project under the MIT license. It is under active development: do not use it yet as the only copy of critical credentials.
+> **Status: `0.2.2` · open alpha.** Open-source project under the MIT license. It is under active development: do not use it yet as the only copy of critical credentials.
 
 ---
 
@@ -41,7 +41,7 @@ Design principles:
 
 ---
 
-## Current state (`0.2.1`)
+## Current state (`0.2.2`)
 
 | Area | Included |
 | --- | --- |
@@ -56,15 +56,15 @@ Design principles:
 | **Local automation** (`xtask`) | `cargo xtask ci` (fmt + clippy + tests), `dev` and `release` profiles, optional hooks. No GitHub Actions. |
 | **Documentation** | README (ES/EN/ZH), security, MCP, contributing, changelog, license and issue/PR templates. |
 
-Included in `0.2.1`: 1PUX import, CSV mapping wizard in the UI, trash with TTL, configurable auto-lock, theme/motion preferences, native accessibility, UI tests, OS keychain, direct insertion on Windows/macOS/Linux X11, zero-knowledge sync through a **private local relay** or **Cloudflare Tunnel**, optional remote MCP over Tailscale/Cloudflare, automatic site icons, defense-in-depth output redaction, system tray and **smart autofill** in browsers and apps.
+Included in `0.2.2`: 1PUX import, CSV mapping wizard in the UI, trash with TTL, configurable auto-lock, theme/motion preferences, full text editing with cursor, selection and copy/paste, native accessibility, UI tests, OS keychain, direct insertion on Windows/macOS/Linux X11, zero-knowledge sync through a **private local relay** or **Cloudflare Tunnel**, optional remote MCP over Tailscale/Cloudflare, automatic site icons, defense-in-depth output redaction, system tray and **smart autofill** in browsers and apps.
 
 ---
 
-## Installation (release `0.2.1`)
+## Installation (release `0.2.2`)
 
-- **Windows (per-user installer, no admin)**: `AgentVault-Setup-0.2.1.exe`. Installs `agentvault.exe`, `agentvault-mcp.exe`, `agentvault-relay.exe` and `av.exe` into `%LOCALAPPDATA%\Programs\AgentVault`, with shortcuts and an uninstaller. Built with NSIS.
-- **Windows portable**: `AgentVault-0.2.1-windows-x64.zip` to run the `.exe` files directly without installing.
-- **Linux x64**: `AgentVault-0.2.1-linux-x64.tar.gz` with `agentvault`, `agentvault-mcp`, `agentvault-relay` and `av` (built on Debian bookworm, glibc). For the GUI install GPUI's native dependencies (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); you can also build from source with `cargo xtask release`.
+- **Windows (per-user installer, no admin)**: `AgentVault-Setup-0.2.2.exe`. Installs `agentvault.exe`, `agentvault-mcp.exe`, `agentvault-relay.exe` and `av.exe` into `%LOCALAPPDATA%\Programs\AgentVault`, with shortcuts and an uninstaller. Built with NSIS.
+- **Windows portable**: `AgentVault-0.2.2-windows-x64.zip` to run the `.exe` files directly without installing.
+- **Linux x64**: `AgentVault-0.2.2-linux-x64.tar.gz` with `agentvault`, `agentvault-mcp`, `agentvault-relay` and `av` (built on Debian bookworm, glibc). For the GUI install GPUI's native dependencies (Wayland/X11, `libxkbcommon`, `fontconfig`, `freetype`, `libvulkan1`); you can also build from source with `cargo xtask release`.
 - **Integrity**: every published artifact is accompanied by `SHA256SUMS.txt`.
 - The project does not use code signing or external audits: SmartScreen may warn when opening the `.exe`; the code is open and verifiable.
 

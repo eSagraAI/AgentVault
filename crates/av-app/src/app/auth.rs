@@ -2,21 +2,26 @@ use crate::theme::MotionExt as _;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnyElement, Context, CursorStyle, MouseButton, div, ease_out_quint, prelude::*,
-    pulsating_between, px, rgb,
+    Animation, AnyElement, Context, CursorStyle, MouseButton, Window, div, ease_out_quint,
+    prelude::*, pulsating_between, px, rgb,
 };
 
 use super::{AppView, Field, components, password_strength};
 use crate::{i18n::t, theme};
 
 impl AppView {
-    pub(super) fn render_auth(&self, onboarding: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_auth(
+        &self,
+        onboarding: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let narrow = self.viewport_width < 1060.0;
         let mut root = div().size_full().flex().flex_row();
         if !narrow {
             root = root.child(self.render_auth_hero(cx));
         }
-        root.child(self.render_auth_card(onboarding, narrow, cx))
+        root.child(self.render_auth_card(onboarding, narrow, window, cx))
             .into_any_element()
     }
 
@@ -197,6 +202,7 @@ impl AppView {
         &self,
         onboarding: bool,
         narrow: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let strength = password_strength(&self.password);
@@ -221,19 +227,6 @@ impl AppView {
             )
         };
 
-        let master_value = if self.password.is_empty() {
-            None
-        } else if self.show_password {
-            Some(self.password.clone())
-        } else {
-            Some("•".repeat(self.password.chars().count()))
-        };
-        let confirm_value = if self.confirm_password.is_empty() {
-            None
-        } else {
-            Some("•".repeat(self.confirm_password.chars().count()))
-        };
-
         let mut field_column =
             div()
                 .flex()
@@ -244,22 +237,25 @@ impl AppView {
                     "MASTER PASSWORD",
                 )));
 
-        let master_display: AnyElement = match master_value {
-            Some(text) => div()
-                .text_size(px(15.5))
-                .text_color(rgb(theme::text()))
-                .whitespace_nowrap()
-                .child(text)
-                .into_any_element(),
-            None => div()
-                .text_size(px(14.0))
-                .text_color(rgb(theme::faint()))
-                .child(t(
+        let master_display = components::editable_text(
+            window,
+            components::EditableText {
+                text: &self.password,
+                placeholder: t(
                     "Introduce tu contraseña maestra",
                     "Enter your master password",
-                ))
-                .into_any_element(),
-        };
+                ),
+                secret: true,
+                show_secret: self.show_password,
+                active: master_active,
+                enabled: true,
+                cursor: self.edit_cursor_for(Field::MasterPassword.into(), &self.password),
+                selection: self.edit_selection_for(Field::MasterPassword.into(), &self.password),
+                max_width: 330.0,
+                font_size: 15.5,
+                multiline: false,
+            },
+        );
 
         let mut master_input = components::input_shell(master_active, self.error.is_some())
             .id("master-password-input")
@@ -276,25 +272,7 @@ impl AppView {
                     this.activate_field(Field::MasterPassword, window, cx);
                 }),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.0))
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .overflow_hidden()
-                    .child(master_display)
-                    .when(master_active && !self.password.is_empty(), |element| {
-                        element.child(
-                            div()
-                                .w(px(1.5))
-                                .h(px(18.0))
-                                .rounded_full()
-                                .bg(rgb(theme::mint())),
-                        )
-                    }),
-            );
+            .child(master_display);
         if !self.password.is_empty() {
             master_input = master_input.child(components::icon_button(
                 "toggle-master-password",
@@ -314,22 +292,27 @@ impl AppView {
         field_column = field_column.child(master_input);
 
         if onboarding {
-            let confirm_display: AnyElement = match confirm_value {
-                Some(text) => div()
-                    .text_size(px(15.5))
-                    .text_color(rgb(theme::text()))
-                    .whitespace_nowrap()
-                    .child(text)
-                    .into_any_element(),
-                None => div()
-                    .text_size(px(14.0))
-                    .text_color(rgb(theme::faint()))
-                    .child(t(
+            let confirm_display = components::editable_text(
+                window,
+                components::EditableText {
+                    text: &self.confirm_password,
+                    placeholder: t(
                         "Repite tu contraseña maestra",
                         "Repeat your master password",
-                    ))
-                    .into_any_element(),
-            };
+                    ),
+                    secret: true,
+                    show_secret: false,
+                    active: confirm_active,
+                    enabled: true,
+                    cursor: self
+                        .edit_cursor_for(Field::ConfirmPassword.into(), &self.confirm_password),
+                    selection: self
+                        .edit_selection_for(Field::ConfirmPassword.into(), &self.confirm_password),
+                    max_width: 330.0,
+                    font_size: 15.5,
+                    multiline: false,
+                },
+            );
 
             field_column =
                 field_column
@@ -353,28 +336,7 @@ impl AppView {
                                     this.activate_field(Field::ConfirmPassword, window, cx);
                                 }),
                             )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(2.0))
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .overflow_hidden()
-                                    .child(confirm_display)
-                                    .when(
-                                        confirm_active && !self.confirm_password.is_empty(),
-                                        |element| {
-                                            element.child(
-                                                div()
-                                                    .w(px(1.5))
-                                                    .h(px(18.0))
-                                                    .rounded_full()
-                                                    .bg(rgb(theme::mint())),
-                                            )
-                                        },
-                                    ),
-                            ),
+                            .child(confirm_display),
                     )
                     .child(
                         div()
