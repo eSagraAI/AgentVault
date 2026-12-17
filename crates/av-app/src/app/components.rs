@@ -4,7 +4,8 @@ use std::{sync::Arc, time::Duration};
 use av_core::ItemKind;
 use gpui::{
     Animation, AnyElement, App, ClickEvent, Div, Image, ImageSource, ObjectFit, Rgba, Role,
-    SharedString, Svg, Transformation, Window, div, img, percentage, prelude::*, px, rgb, svg,
+    SharedString, Svg, TextRun, Transformation, Window, div, font, img, percentage, prelude::*, px,
+    rgb, svg,
 };
 
 use crate::theme;
@@ -46,6 +47,198 @@ pub(crate) fn input_shell(active: bool, error: bool) -> Div {
         .when(active, |element| {
             element.shadow(vec![theme::glow(theme::mint(), 0.16)])
         })
+}
+
+pub(crate) struct EditableText<'a> {
+    pub text: &'a str,
+    pub placeholder: &'a str,
+    pub secret: bool,
+    pub show_secret: bool,
+    pub active: bool,
+    pub enabled: bool,
+    pub cursor: usize,
+    pub selection: Option<(usize, usize)>,
+    pub max_width: f32,
+    pub font_size: f32,
+    pub multiline: bool,
+}
+
+pub(crate) fn editable_text(window: &Window, props: EditableText<'_>) -> AnyElement {
+    let char_len = props.text.chars().count();
+    let display: String = if props.secret && !props.show_secret {
+        "•".repeat(char_len)
+    } else {
+        props.text.to_string()
+    };
+    let text_color = if props.enabled {
+        rgb(theme::text())
+    } else {
+        rgb(theme::faint())
+    };
+    let caret = || {
+        div()
+            .flex_none()
+            .w(px(1.5))
+            .h(px(17.0))
+            .rounded_full()
+            .bg(rgb(theme::mint()))
+    };
+
+    if props.text.is_empty() {
+        let mut row = div()
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .flex_1()
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .text_size(px(props.font_size))
+            .line_height(px(props.font_size * 1.45));
+        if props.active {
+            row = row.child(caret());
+        }
+        return row
+            .child(
+                div()
+                    .text_color(rgb(theme::faint()))
+                    .whitespace_nowrap()
+                    .child(props.placeholder.to_string()),
+            )
+            .into_any_element();
+    }
+
+    if props.multiline {
+        let text = div()
+            .flex_1()
+            .min_w(px(0.0))
+            .text_size(px(props.font_size))
+            .line_height(px(props.font_size * 1.45))
+            .text_color(text_color)
+            .whitespace_normal()
+            .child(display);
+        let mut row = div()
+            .flex()
+            .items_start()
+            .gap(px(2.0))
+            .flex_1()
+            .min_w(px(0.0))
+            .child(text);
+        if props.active {
+            row = row.child(caret());
+        }
+        return row.into_any_element();
+    }
+
+    let cursor = props.cursor.min(char_len);
+    let (start, end) = visible_window(window, &display, cursor, props.max_width, props.font_size);
+    let chars: Vec<char> = display.chars().collect();
+    let visible_len = end.saturating_sub(start);
+    let slice =
+        |from: usize, to: usize| -> String { chars[start + from..start + to].iter().collect() };
+    let mut row = div()
+        .flex()
+        .items_center()
+        .flex_1()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .text_size(px(props.font_size))
+        .line_height(px(props.font_size * 1.45))
+        .text_color(text_color)
+        .whitespace_nowrap();
+
+    let selection = props
+        .selection
+        .map(|(anchor, cursor)| (anchor.min(cursor), anchor.max(cursor)))
+        .map(|(from, to)| (from.max(start), to.min(end)))
+        .filter(|(from, to)| from < to);
+
+    if let Some((from, to)) = selection {
+        let before = from.saturating_sub(start).min(visible_len);
+        let selected_end = to.saturating_sub(start).min(visible_len);
+        if before > 0 {
+            row = row.child(slice(0, before));
+        }
+        if selected_end > before {
+            row = row.child(
+                div()
+                    .rounded(px(3.0))
+                    .bg(theme::alpha(theme::mint(), 0.28))
+                    .text_color(rgb(theme::text()))
+                    .child(slice(before, selected_end)),
+            );
+        }
+        if selected_end < visible_len {
+            row = row.child(slice(selected_end, visible_len));
+        }
+    } else {
+        let split = cursor.saturating_sub(start).min(visible_len);
+        if split > 0 {
+            row = row.child(slice(0, split));
+        }
+        if props.active {
+            row = row.child(caret());
+        }
+        if split < visible_len {
+            row = row.child(slice(split, visible_len));
+        }
+    }
+    row.into_any_element()
+}
+
+fn measure_line_width(window: &Window, text: &str, font_size: f32) -> f32 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    let normalized: String = text
+        .chars()
+        .map(|ch| if ch == '\n' || ch == '\r' { ' ' } else { ch })
+        .collect();
+    let run = TextRun {
+        len: normalized.len(),
+        font: font(theme::ui_font()),
+        color: theme::hsla(theme::text(), 1.0),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(SharedString::from(normalized), px(font_size), &[run], None)
+        .width()
+        .as_f32()
+}
+
+fn visible_window(
+    window: &Window,
+    text: &str,
+    cursor: usize,
+    max_width: f32,
+    font_size: f32,
+) -> (usize, usize) {
+    let chars: Vec<char> = text.chars().collect();
+    let len = chars.len();
+    if measure_line_width(window, text, font_size) <= max_width {
+        return (0, len);
+    }
+    let slice = |from: usize, to: usize| -> String { chars[from..to].iter().collect() };
+    let cursor = cursor.min(len);
+    let desired_end = (cursor + 10).min(len).max(cursor);
+    let mut lo = 0usize;
+    let mut hi = cursor.min(desired_end);
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if measure_line_width(window, &slice(mid, desired_end), font_size) <= max_width {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    let start = lo;
+    let mut end = desired_end;
+    while end < len && measure_line_width(window, &slice(start, end + 1), font_size) <= max_width {
+        end += 1;
+    }
+    (start, end)
 }
 
 pub(crate) fn field_label(text: impl Into<SharedString>) -> Div {

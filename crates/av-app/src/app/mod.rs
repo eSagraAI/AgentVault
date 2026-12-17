@@ -3,6 +3,7 @@ mod agents;
 mod auth;
 mod autofill;
 mod components;
+mod editing;
 mod generator;
 mod import;
 mod mcp_settings;
@@ -21,8 +22,8 @@ use av_core::{
     save_preferences,
 };
 use gpui::{
-    Animation, ClipboardItem, Context, FocusHandle, KeyDownEvent, ObjectFit, Render, Window,
-    WindowAppearance, div, img, prelude::*, px, rgb,
+    Animation, ClipboardItem, Context, FocusHandle, KeyDownEvent, MouseButton, ObjectFit, Render,
+    Window, WindowAppearance, div, img, prelude::*, px, rgb,
 };
 use zeroize::Zeroize;
 
@@ -69,7 +70,7 @@ impl Filter {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Field {
     MasterPassword,
     ConfirmPassword,
@@ -421,16 +422,6 @@ impl ItemModal {
         self.error = None;
     }
 
-    pub(crate) fn focus_mut(&mut self, field: Field) -> Option<&mut String> {
-        match field {
-            Field::ModalTitle => Some(&mut self.title),
-            Field::ModalInput(index) => self.fields.get_mut(index).map(|field| &mut field.value),
-            Field::ModalTags => Some(&mut self.tags),
-            Field::ModalNotes => Some(&mut self.notes),
-            _ => None,
-        }
-    }
-
     pub(crate) fn is_multiline_field(&self, field: Field) -> bool {
         match field {
             Field::ModalNotes => true,
@@ -726,6 +717,7 @@ pub struct AppView {
     pub(crate) error: Option<String>,
     pub(crate) busy: bool,
     pub(crate) active_field: Option<Field>,
+    pub(crate) edit: editing::EditState,
     pub(crate) selected_filter: Filter,
     pub(crate) search_query: String,
     pub(crate) selected_item: Option<uuid::Uuid>,
@@ -742,6 +734,7 @@ pub struct AppView {
     pub(crate) viewport_width: f32,
     pub(crate) viewport_height: f32,
     _bounds_subscription: Option<gpui::Subscription>,
+    _activation_subscription: Option<gpui::Subscription>,
     pub(crate) pending_approvals: std::collections::VecDeque<agents::PendingApproval>,
     pub(crate) grants: Vec<agents::AgentGrant>,
     pub(crate) audit_log: Vec<av_ipc::AgentAuditEntry>,
@@ -840,6 +833,7 @@ impl AppView {
             error: None,
             busy: false,
             active_field: Some(Field::MasterPassword),
+            edit: editing::EditState::default(),
             selected_filter: Filter::All,
             search_query: String::new(),
             selected_item: None,
@@ -856,6 +850,7 @@ impl AppView {
             viewport_width: 1240.0,
             viewport_height: 800.0,
             _bounds_subscription: None,
+            _activation_subscription: None,
             pending_approvals: std::collections::VecDeque::new(),
             grants: Vec::new(),
             audit_log,
@@ -989,6 +984,17 @@ impl AppView {
                 cx.notify();
             }
         }));
+        self._activation_subscription =
+            Some(cx.observe_window_activation(window, |view, window, cx| {
+                if window.is_window_active() {
+                    window.focus(&view.focus_handle, cx);
+                    cx.notify();
+                }
+            }));
+    }
+
+    pub(crate) fn focus_root(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus_handle, cx);
     }
 
     pub(crate) fn hide_to_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1075,13 +1081,6 @@ impl AppView {
         self.viewport_height < 730.0
     }
 
-    fn auth_field_mut(&mut self, field: Field) -> &mut String {
-        match field {
-            Field::ConfirmPassword => &mut self.confirm_password,
-            _ => &mut self.password,
-        }
-    }
-
     pub(crate) fn activate_field(
         &mut self,
         field: Field,
@@ -1089,6 +1088,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) {
         self.active_field = Some(field);
+        self.sync_edit_state(field.into());
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }
@@ -1141,6 +1141,7 @@ impl AppView {
         }
         self.modal = Some(ItemModal::new(ItemKind::Login));
         self.active_field = Some(Field::ModalTitle);
+        self.sync_edit_state(Field::ModalTitle.into());
         self.confirm_delete = None;
         window.focus(&self.focus_handle, cx);
         cx.notify();
@@ -1165,6 +1166,7 @@ impl AppView {
         };
         self.modal = Some(ItemModal::from_item(&item));
         self.active_field = Some(Field::ModalTitle);
+        self.sync_edit_state(Field::ModalTitle.into());
         self.confirm_delete = None;
         window.focus(&self.focus_handle, cx);
         cx.notify();
@@ -1733,6 +1735,7 @@ impl AppView {
             selected: 0,
         });
         self.active_field = None;
+        self.sync_edit_state(editing::EditTarget::PaletteQuery);
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }
@@ -2078,12 +2081,7 @@ impl AppView {
             return;
         }
         if self.change_password.is_some() {
-            self.handle_change_password_key(
-                key,
-                keystroke.key_char.as_deref(),
-                keystroke.modifiers.shift,
-                cx,
-            );
+            self.handle_change_password_key(event, cx);
             return;
         }
         if self.generator.is_some() {
@@ -2098,7 +2096,6 @@ impl AppView {
             }
             return;
         }
-        let _ = window;
         // Global shortcuts.
         if key == "escape" {
             if self.modal.is_some() {
@@ -2147,7 +2144,6 @@ impl AppView {
                         };
                     }
                     cx.notify();
-                    return;
                 }
                 "enter" => {
                     let selected = self
@@ -2159,41 +2155,21 @@ impl AppView {
                         let action = entry.action.clone();
                         self.execute_palette_action(action, window, cx);
                     }
-                    return;
                 }
-                "backspace" => {
-                    if let Some(palette) = self.command_palette.as_mut() {
-                        palette.query.pop();
-                        palette.selected = 0;
-                    }
-                    cx.notify();
-                    return;
+                _ => {
+                    let _ = self.handle_text_edit_key(
+                        editing::EditTarget::PaletteQuery,
+                        event,
+                        false,
+                        cx,
+                    );
                 }
-                "space" | " " => {
-                    if let Some(palette) = self.command_palette.as_mut() {
-                        palette.query.push(' ');
-                        palette.selected = 0;
-                    }
-                    cx.notify();
-                    return;
-                }
-                _ => {}
-            }
-            if let Some(ch) = keystroke.key_char.as_ref() {
-                if let Some(palette) = self.command_palette.as_mut() {
-                    palette.query.push_str(ch);
-                    palette.selected = 0;
-                }
-                cx.notify();
             }
             return;
         }
 
         if secondary && key == "enter" && self.modal.is_some() {
             self.submit_modal(cx);
-            return;
-        }
-        if secondary {
             return;
         }
 
@@ -2208,6 +2184,8 @@ impl AppView {
                         .map(|modal| modal.next_focus(field, keystroke.modifiers.shift))
                         .unwrap_or(Field::ModalTitle);
                     self.active_field = Some(next);
+                    self.sync_edit_state(next.into());
+                    window.focus(&self.focus_handle, cx);
                     cx.notify();
                     return;
                 }
@@ -2220,43 +2198,16 @@ impl AppView {
                         self.submit_modal(cx);
                         return;
                     }
-                    if let Some(modal) = self.modal.as_mut()
-                        && let Some(value) = modal.focus_mut(field)
-                    {
-                        value.push('\n');
-                    }
-                    cx.notify();
-                    return;
-                }
-                "backspace" => {
-                    if let Some(modal) = self.modal.as_mut()
-                        && let Some(value) = modal.focus_mut(field)
-                    {
-                        value.pop();
-                    }
-                    cx.notify();
-                    return;
-                }
-                "space" | " " => {
-                    if let Some(modal) = self.modal.as_mut()
-                        && let Some(value) = modal.focus_mut(field)
-                    {
-                        value.push(' ');
-                    }
-                    cx.notify();
+                    self.insert_edit_text(field.into(), "\n", true, cx);
                     return;
                 }
                 _ => {}
             }
-            if let Some(ch) = keystroke.key_char.as_ref() {
-                if let Some(modal) = self.modal.as_mut()
-                    && let Some(value) = modal.focus_mut(field)
-                {
-                    value.push_str(ch);
-                    modal.error = None;
-                }
-                cx.notify();
-            }
+            let multiline = self
+                .modal
+                .as_ref()
+                .is_some_and(|modal| modal.is_multiline_field(field));
+            let _ = self.handle_text_edit_key(field.into(), event, multiline, cx);
             return;
         }
 
@@ -2266,10 +2217,12 @@ impl AppView {
                 match key {
                     "tab" => {
                         if self.screen == Screen::Onboarding {
-                            self.active_field = Some(match field {
+                            let next = match field {
                                 Field::ConfirmPassword => Field::MasterPassword,
                                 _ => Field::ConfirmPassword,
-                            });
+                            };
+                            self.active_field = Some(next);
+                            self.sync_edit_state(next.into());
                             cx.notify();
                         }
                         return;
@@ -2278,29 +2231,14 @@ impl AppView {
                         self.submit_auth(cx);
                         return;
                     }
-                    "backspace" => {
-                        self.auth_field_mut(field).pop();
-                        self.error = None;
-                        cx.notify();
-                        return;
-                    }
-                    "space" | " " => {
-                        self.auth_field_mut(field).push(' ');
-                        self.error = None;
-                        cx.notify();
-                        return;
-                    }
                     _ => {}
                 }
-                if let Some(ch) = keystroke.key_char.as_ref() {
-                    self.auth_field_mut(field).push_str(ch);
-                    self.error = None;
-                    cx.notify();
-                }
+                let _ = self.handle_text_edit_key(field.into(), event, false, cx);
             }
             Screen::Unlocked => {
                 if key == "tab" {
                     self.active_field = Some(Field::Search);
+                    self.sync_edit_state(Field::Search.into());
                     cx.notify();
                     return;
                 }
@@ -2308,26 +2246,26 @@ impl AppView {
                     if self.selected_filter == Filter::Overview {
                         self.selected_filter = Filter::All;
                     }
-                    match key {
-                        "backspace" => {
-                            self.search_query.pop();
-                            cx.notify();
-                            return;
-                        }
-                        "space" | " " => {
-                            self.search_query.push(' ');
-                            cx.notify();
-                            return;
-                        }
-                        _ => {}
-                    }
-                    if let Some(ch) = keystroke.key_char.as_ref() {
-                        self.search_query.push_str(ch);
-                        cx.notify();
-                    }
-                } else if key == "/" || keystroke.key_char.as_deref() == Some("/") {
+                    let _ = self.handle_text_edit_key(Field::Search.into(), event, false, cx);
+                } else if !secondary && (key == "/" || keystroke.key_char.as_deref() == Some("/")) {
                     self.active_field = Some(Field::Search);
+                    self.sync_edit_state(Field::Search.into());
                     cx.notify();
+                } else if !secondary
+                    && let Some(ch) = keystroke
+                        .key_char
+                        .as_deref()
+                        .filter(|ch| !ch.is_empty() && !ch.chars().any(char::is_control))
+                {
+                    self.active_field = Some(Field::Search);
+                    if matches!(
+                        self.selected_filter,
+                        Filter::Overview | Filter::Trash | Filter::Agents
+                    ) {
+                        self.selected_filter = Filter::All;
+                    }
+                    self.sync_edit_state(Field::Search.into());
+                    self.insert_edit_text(Field::Search.into(), ch, false, cx);
                 }
             }
         }
@@ -2359,6 +2297,10 @@ impl Render for AppView {
             .id("agentvault-root")
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.focus_root(window, cx)),
+            )
             .relative()
             .size_full()
             .overflow_hidden()
@@ -2393,9 +2335,9 @@ impl Render for AppView {
             );
 
         let content = match self.screen {
-            Screen::Onboarding => self.render_auth(true, cx),
-            Screen::Locked => self.render_auth(false, cx),
-            Screen::Unlocked => self.render_shell(cx),
+            Screen::Onboarding => self.render_auth(true, window, cx),
+            Screen::Locked => self.render_auth(false, window, cx),
+            Screen::Unlocked => self.render_shell(window, cx),
         };
 
         #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
@@ -2407,7 +2349,7 @@ impl Render for AppView {
 
         let mut body = div().relative().flex_1().min_h(px(0.0)).child(content);
         if self.command_palette.is_some() {
-            body = body.child(self.render_command_palette(cx));
+            body = body.child(self.render_command_palette(window, cx));
         }
         if self.modal.is_some() {
             body = body.child(self.render_modal(window, cx));
@@ -2428,7 +2370,7 @@ impl Render for AppView {
             body = body.child(self.render_settings(cx));
         }
         if self.change_password.is_some() {
-            body = body.child(self.render_change_password(cx));
+            body = body.child(self.render_change_password(window, cx));
         }
         if self.import_wizard.is_some() {
             body = body.child(self.render_import_wizard(cx));
@@ -2552,6 +2494,110 @@ mod ui_tests {
         assert!(!should_background_on_close(false, false, Screen::Unlocked));
         assert!(!should_background_on_close(true, true, Screen::Unlocked));
         assert!(!should_background_on_close(false, true, Screen::Locked));
+    }
+
+    #[gpui::test]
+    async fn text_fields_support_typing_navigation_and_clipboard(cx: &mut gpui::TestAppContext) {
+        use gpui::ClipboardItem;
+
+        let dir = tempfile::tempdir().unwrap();
+        let vault_path = dir.path().join("vault.avault");
+        let preferences_path = dir.path().join("preferences.json");
+        let preferences = AppPreferences {
+            language: LanguagePreference::En,
+            auto_lock_secs: 0,
+            check_updates: false,
+            keychain_unlock: false,
+            ..AppPreferences::default()
+        };
+        av_core::save_preferences(&preferences_path, &preferences).unwrap();
+        VaultSession::create(&vault_path, "Personal", TEST_MASTER_PASSWORD).unwrap();
+
+        let app_vault_path = vault_path.clone();
+        let app_preferences_path = preferences_path.clone();
+        let window = cx
+            .update(move |cx| {
+                cx.open_window(Default::default(), move |_, cx| {
+                    let vault_path = app_vault_path.clone();
+                    let preferences_path = app_preferences_path.clone();
+                    cx.new(move |cx| {
+                        AppView::new_internal(cx, vault_path, preferences_path, false, false)
+                    })
+                })
+            })
+            .await
+            .unwrap();
+        let mut vcx = VisualTestContext::from_window(window.into(), cx);
+        let app = window.root(&mut vcx).unwrap();
+        vcx.run_until_parked();
+
+        let focus = app.read_with(&vcx, |app, _| app.focus_handle.clone());
+        vcx.update_window(window.into(), |_, window, cx| {
+            window.focus(&focus, cx);
+        })
+        .ok();
+        vcx.simulate_input(TEST_MASTER_PASSWORD);
+        assert_eq!(
+            app.read_with(&vcx, |app, _| app.password.clone()),
+            TEST_MASTER_PASSWORD,
+            "typing must insert characters into the active field"
+        );
+
+        vcx.simulate_keystrokes("ctrl-a ctrl-c");
+        assert_eq!(
+            vcx.read_from_clipboard().and_then(|item| item.text()),
+            Some(TEST_MASTER_PASSWORD.to_string()),
+            "select all + copy must write the field value to the clipboard"
+        );
+
+        vcx.write_to_clipboard(ClipboardItem::new_string("Pasted!Pass9\n".to_string()));
+        vcx.simulate_keystrokes("ctrl-v");
+        assert_eq!(
+            app.read_with(&vcx, |app, _| app.password.clone()),
+            "Pasted!Pass9",
+            "paste must replace the selection and strip newlines in single-line fields"
+        );
+
+        vcx.simulate_keystrokes("ctrl-a");
+        vcx.simulate_input(TEST_MASTER_PASSWORD);
+        app.update(&mut vcx, |app, cx| app.submit_auth(cx));
+        wait_for_unlock(&mut vcx, &app);
+
+        app.update(&mut vcx, |app, cx| {
+            app.selected_filter = Filter::All;
+            app.active_field = Some(Field::Search);
+            app.sync_edit_state(Field::Search.into());
+            cx.notify();
+        });
+        vcx.update_window(window.into(), |_, window, cx| window.focus(&focus, cx))
+            .ok();
+        vcx.simulate_input("GitHub");
+        vcx.simulate_keystrokes("left left backspace");
+        assert_eq!(
+            app.read_with(&vcx, |app, _| app.search_query.clone()),
+            "Gitub",
+            "arrow navigation and backspace must edit at the cursor"
+        );
+
+        vcx.simulate_keystrokes("home shift-right shift-right");
+        assert_eq!(
+            app.read_with(&vcx, |app, _| app
+                .edit_selection_for(Field::Search.into(), &app.search_query)),
+            Some((0, 2)),
+            "shift+arrow must extend the selection"
+        );
+        vcx.simulate_keystrokes("ctrl-c");
+        assert_eq!(
+            vcx.read_from_clipboard().and_then(|item| item.text()),
+            Some("Gi".to_string())
+        );
+        vcx.write_to_clipboard(ClipboardItem::new_string("XX".to_string()));
+        vcx.simulate_keystrokes("ctrl-v");
+        assert_eq!(
+            app.read_with(&vcx, |app, _| app.search_query.clone()),
+            "XXtub",
+            "paste must replace the selected range"
+        );
     }
 
     #[gpui::test]

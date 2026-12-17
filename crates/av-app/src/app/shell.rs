@@ -8,12 +8,12 @@ use crate::{
 };
 use av_core::{Item, ItemData, ItemKind, ItemSummary, VaultStats};
 use gpui::{
-    Animation, AnyElement, Context, Div, MouseButton, Role, SharedString, div, ease_out_quint,
-    prelude::*, pulsating_between, px, rgb,
+    Animation, AnyElement, Context, Div, MouseButton, Role, SharedString, Window, div,
+    ease_out_quint, prelude::*, pulsating_between, px, rgb,
 };
 
 impl AppView {
-    pub(super) fn render_shell(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_shell(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(session) = self.session.as_ref() else {
             if self.sync_busy {
                 return div()
@@ -78,7 +78,7 @@ impl AppView {
                     .flex_1()
                     .min_w(px(0.0))
                     .h_full()
-                    .child(self.render_topbar(cx))
+                    .child(self.render_topbar(window, cx))
                     .child(body),
             )
             .motion(
@@ -682,7 +682,7 @@ impl AppView {
             .into_any_element()
     }
 
-    fn render_topbar(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_topbar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let compact = self.compact_layout();
         let narrow = self.narrow_layout();
         let search_active = self.active_field == Some(Field::Search);
@@ -713,47 +713,26 @@ impl AppView {
                 },
             ));
 
-        let search_content: AnyElement = if self.search_query.is_empty() {
-            div()
-                .flex_1()
-                .min_w(px(0.0))
-                .text_size(px(13.0))
-                .text_color(rgb(theme::faint()))
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .child(if compact {
+        search = search.child(components::editable_text(
+            window,
+            components::EditableText {
+                text: &self.search_query,
+                placeholder: if compact {
                     t("Buscar…", "Search…")
                 } else {
                     t("Buscar en la bóveda…", "Search the vault…")
-                })
-                .into_any_element()
-        } else {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(2.0))
-                .flex_1()
-                .min_w(px(0.0))
-                .overflow_hidden()
-                .child(
-                    div()
-                        .text_size(px(13.5))
-                        .text_color(rgb(theme::text()))
-                        .whitespace_nowrap()
-                        .child(self.search_query.clone()),
-                )
-                .when(search_active, |element| {
-                    element.child(
-                        div()
-                            .w(px(1.5))
-                            .h(px(16.0))
-                            .rounded_full()
-                            .bg(rgb(theme::mint())),
-                    )
-                })
-                .into_any_element()
-        };
-        search = search.child(search_content);
+                },
+                secret: false,
+                show_secret: true,
+                active: search_active,
+                enabled: true,
+                cursor: self.edit_cursor_for(Field::Search.into(), &self.search_query),
+                selection: self.edit_selection_for(Field::Search.into(), &self.search_query),
+                max_width: 560.0,
+                font_size: 13.5,
+                multiline: false,
+            },
+        ));
         if !compact && self.search_query.is_empty() && !search_active {
             search = search.child(
                 div()

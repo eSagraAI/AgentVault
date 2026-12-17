@@ -4,6 +4,13 @@ Todos los cambios notables de AgentVault se documentan aquí. Formato basado en 
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-17
+
+### Fixed
+
+- **Edición de texto y portapapeles en toda la app**: los campos personalizados (contraseña maestra, búsqueda, formularios de elementos, notas, cambio de contraseña y command palette) ahora comparten un editor con cursor real, selección visible, navegación con flechas/Inicio/Fin, `Supr`, `Retroceso` por palabra, y atajos nativos `Ctrl/Cmd+A`, `C`, `X` y `V`. Pegar en campos de una línea normaliza saltos de línea; en notas multilínea se conservan. Los caracteres Unicode se editan sin partir bytes.
+- **Foco y escritura fiables**: la ventana recupera el foco del teclado al reactivarse y al pulsar dentro de la interfaz, los campos de cambio de contraseña enfocan correctamente al hacer clic, y escribir con la bóveda desbloqueada activa la búsqueda automáticamente (type-to-search). Se corrige la edición del campo URL y el pegado en el modal de edición.
+
 ## [0.2.1] - 2026-12-15
 
 ### Fixed
